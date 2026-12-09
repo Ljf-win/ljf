@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:academic-slide-evidence:slide-plan:v1",
+  "title": "Agent-authored evidence-locked academic slide plan",
+  "type": "object",
+  "required": ["case_id", "slides"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "example_only": {"type": "boolean"},
+    "timing_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "language": {"type": "string"},
+    "audience": {"type": "string"},
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/slide"}
+    }
+  },
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "required": ["evidence_id", "source_file", "page", "locator", "quote"],
+      "properties": {
+        "evidence_id": {"type": "string", "minLength": 1},
+        "source_file": {"type": "string", "minLength": 1},
+        "page": {"type": "integer", "minimum": 1},
+        "locator": {"type": "string", "minLength": 1},
+        "quote": {"type": "string", "minLength": 1},
+        "text_extraction": {"type": "string"},
+        "source_sha256": {"type": "string"},
+        "verification": {"type": "string", "enum": ["text_checked", "caption_and_visual_checked", "ocr_checked", "native_object_checked"]}
+      },
+      "additionalProperties": true
+    },
+    "claim": {
+      "type": "object",
+      "required": ["text", "evidence_ids"],
+      "properties": {
+        "text": {"type": "string"},
+        "level": {"type": "integer", "minimum": 0, "maximum": 4},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "font_pt": {"type": "number", "exclusiveMinimum": 0},
+        "bold": {"type": "boolean"},
+        "align": {"type": "string"},
+        "allow_derived_numbers": {"type": "boolean"},
+        "derivation": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "left": {"type": "integer", "minimum": 0},
+        "top": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": true
+    },
+    "visual": {
+      "allOf": [{"$ref": "#/$defs/geometry"}],
+      "type": "object",
+      "required": ["evidence_ids"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["image"]},
+        "path": {"type": "string"},
+        "source_shape": {"type": ["string", "integer"]},
+        "placeholder": {"type": "string"},
+        "occurrence": {"type": "integer", "minimum": 0},
+        "fit": {"type": "string", "enum": ["contain", "fill"]},
+        "caption": {"type": "string"},
+        "caption_placeholder": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "allow_derived_numbers": {"type": "boolean"},
+        "derivation": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "table": {
+      "allOf": [{"$ref": "#/$defs/geometry"}],
+      "type": "object",
+      "required": ["columns", "rows", "evidence_ids"],
+      "properties": {
+        "placeholder": {"type": "string"},
+        "columns": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "rows": {"type": "array", "items": {"type": "array"}},
+        "caption": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "allow_derived_numbers": {"type": "boolean"},
+        "derivation": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "chart": {
+      "allOf": [{"$ref": "#/$defs/geometry"}],
+      "type": "object",
+      "required": ["categories", "series", "evidence_ids"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["column", "bar", "line", "area", "pie", "scatter"]},
+        "placeholder": {"type": "string"},
+        "categories": {"type": "array", "minItems": 1},
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "values"],
+            "properties": {
+              "name": {"type": "string"},
+              "values": {"type": "array", "minItems": 1, "items": {"type": "number"}}
+            }
+          }
+        },
+        "chart_title": {"type": "string"},
+        "value_axis_title": {"type": "string"},
+        "category_axis_title": {"type": "string"},
+        "legend": {"type": "boolean"},
+        "caption": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "allow_derived_numbers": {"type": "boolean"},
+        "derivation": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "slide": {
+      "type": "object",
+      "required": ["slide_id", "role", "title", "duration_seconds", "notes", "evidence", "uncertainty"],
+      "properties": {
+        "slide_id": {"type": "string", "minLength": 1},
+        "role": {"type": "string"},
+        "title": {"type": "string", "minLength": 1},
+        "subtitle": {"type": "string"},
+        "title_evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "layout": {
+          "oneOf": [
+            {"type": "string"},
+            {"type": "object", "properties": {
+              "name": {"type": "string"},
+              "layout_index": {"type": "integer", "minimum": 0},
+              "master_index": {"type": "integer", "minimum": 0},
+              "allow_any_master": {"type": "boolean"},
+              "allow_fallback": {"type": "boolean"}
+            }, "additionalProperties": true}
+          ]
+        },
+        "master_index": {"type": "integer", "minimum": 0},
+        "allow_layout_fallback": {"type": "boolean"},
+        "allow_textbox_fallback": {"type": "boolean"},
+        "body_placeholder": {"type": "string"},
+        "bullets": {"type": "array", "items": {"$ref": "#/$defs/claim"}},
+        "placeholder_text": {"type": "object"},
+        "visuals": {"type": "array", "items": {"$ref": "#/$defs/visual"}},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}},
+        "charts": {"type": "array", "items": {"$ref": "#/$defs/chart"}},
+        "citation_text": {"type": "string"},
+        "show_sources": {"type": "boolean"},
+        "slide_number": {"type": ["integer", "string"]},
+        "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "notes": {"type": "string", "minLength": 1},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "uncertainty": {"type": "array", "items": {"type": "string"}},
+        "changes": {"type": "array", "items": {"type": ["string", "object"]}},
+        "source_slide": {"type": "integer", "minimum": 1},
+        "migration": {"type": "object"},
+        "style": {
+          "type": "object",
+          "properties": {
+            "title_pt": {"type": "number", "exclusiveMinimum": 0},
+            "title_floor_pt": {"type": "number", "exclusiveMinimum": 0},
+            "subtitle_pt": {"type": "number", "exclusiveMinimum": 0},
+            "body_pt": {"type": "number", "exclusiveMinimum": 0},
+            "body_floor_pt": {"type": "number", "exclusiveMinimum": 0},
+            "caption_pt": {"type": "number", "exclusiveMinimum": 0},
+            "footer_pt": {"type": "number", "exclusiveMinimum": 0},
+            "table_pt": {"type": "number", "exclusiveMinimum": 0}
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

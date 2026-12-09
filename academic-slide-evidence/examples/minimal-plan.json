@@ -1,0 +1,67 @@
+{
+  "example_only": true,
+  "case_id": "SYNTHETIC-EXAMPLE-NOT-A-FORMAL-CASE",
+  "language": "zh-CN",
+  "audience": "示例听众",
+  "timing_seconds": 180,
+  "slides": [
+    {
+      "slide_id": "S01",
+      "role": "cover",
+      "title": "示例：从证据到可编辑学术汇报",
+      "subtitle": "合成最小示例；不是正式案例答案",
+      "layout": {"name": "Title Slide", "allow_fallback": true},
+      "duration_seconds": 30,
+      "notes": "说明本示例只演示输入和调用接口，不代表平台固定案例或成绩。",
+      "evidence": [],
+      "uncertainty": ["全部内容均为合成示例。"]
+    },
+    {
+      "slide_id": "S02",
+      "role": "content",
+      "title": "示例材料把观测值限定为单一条件",
+      "title_evidence_ids": ["E-OBS"],
+      "layout": {"name": "Title and Content", "allow_fallback": true},
+      "bullets": [
+        {"text": "合成条件下的观测值为 12.5 units；该数字不能外推到其他条件。", "evidence_ids": ["E-OBS"]}
+      ],
+      "duration_seconds": 90,
+      "notes": "先读页面主张，再说明该数字只来自所引的合成材料；证据映射会附在备注中。",
+      "evidence": [
+        {
+          "evidence_id": "E-OBS",
+          "source_file": "synthetic-paper.pdf",
+          "page": 1,
+          "locator": "合成 Results 段，第 1 句",
+          "quote": "Under the synthetic condition, the observed value is 12.5 units.",
+          "verification": "text_checked"
+        }
+      ],
+      "uncertainty": ["该示例没有跨条件证据。"],
+      "changes": ["示例仅展示 claim—evidence 绑定。"]
+    },
+    {
+      "slide_id": "S03",
+      "role": "conclusion",
+      "title": "示例结论仅复述所引观测及其边界",
+      "title_evidence_ids": ["E-OBS-2"],
+      "layout": {"name": "Title and Content", "allow_fallback": true},
+      "bullets": [
+        {"text": "报告观测值时必须同时保留合成条件与不可外推限制。", "evidence_ids": ["E-OBS-2"]}
+      ],
+      "duration_seconds": 60,
+      "notes": "结束时回到证据边界，不把单点观测改写成普遍规律。",
+      "evidence": [
+        {
+          "evidence_id": "E-OBS-2",
+          "source_file": "synthetic-paper.pdf",
+          "page": 1,
+          "locator": "合成 Results 与 Limitations 段",
+          "quote": "Under the synthetic condition, the observed value is 12.5 units. No cross-condition inference is supported.",
+          "verification": "text_checked"
+        }
+      ],
+      "uncertainty": ["示例输出不构成正式案例结果。"]
+    }
+  ]
+}

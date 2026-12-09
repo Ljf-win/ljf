@@ -1,0 +1,24 @@
+{
+  "example_only": true,
+  "case_id": "SYNTHETIC-EXAMPLE-NOT-A-FORMAL-CASE",
+  "status": "partial",
+  "artifacts": [
+    {
+      "path": "presentation.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "sha256": "ILLUSTRATIVE_FIELD_SHAPE_NOT_A_REAL_HASH"
+    }
+  ],
+  "evidence_map": "evidence_map.json",
+  "previews": ["preview/contact-sheet.png"],
+  "uncertainty": [
+    "这是字段形状的示意输出，不是已运行结果；正式运行必须写入真实路径、真实哈希和真实检查状态。"
+  ],
+  "sources": ["synthetic-paper.pdf"],
+  "changes": ["示意：根据实际渲染修复一页溢出；此条不是执行日志。"],
+  "checks": {
+    "structural": "ILLUSTRATIVE_NOT_RUN",
+    "render": "ILLUSTRATIVE_NOT_RUN",
+    "scientific_review": "ILLUSTRATIVE_NOT_RUN"
+  }
+}
