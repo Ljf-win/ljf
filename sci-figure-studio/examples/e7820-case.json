@@ -1,0 +1,16 @@
+{
+  "case_id": "example-e7820",
+  "materials": ["e7820-material.txt"],
+  "constraints": {
+    "figure_format": "svg + png + pdf",
+    "export_preset": "generic"
+  },
+  "output_contract": {
+    "editable_source": "layered editable SVG master and figure model",
+    "exported_artifacts": "300 dpi PNG and vector PDF with compliance checks",
+    "rendered_preview": "path to a real rendered PNG preview",
+    "entity_relation_table": "entities, relations, groups with verbatim evidence",
+    "verification_report": "read-back verification summary",
+    "sources": "material files with sha256"
+  }
+}
