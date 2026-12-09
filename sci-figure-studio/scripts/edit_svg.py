@@ -218,6 +218,38 @@ def apply_op(root, op):
             return False, "refusing to delete root-level element"
         parent.remove(el)
         return True, "element removed"
+    if otype == "add_text":
+        parent = el if tag(el) == "g" else (group_of(el, root) or root)
+        txt = ET.SubElement(parent, "text")
+        txt.set("x", str(op.get("x", 0)))
+        txt.set("y", str(op.get("y", 0)))
+        txt.set("font-size", str(op.get("size", 12)))
+        txt.set("fill", str(op.get("fill", "#1F2933")))
+        txt.set("text-anchor", str(op.get("anchor", "start")))
+        if op.get("weight"):
+            txt.set("font-weight", "bold")
+        if op.get("class"):
+            txt.set("class", str(op["class"]))
+        if op.get("data"):
+            for k, v in (op["data"] or {}).items():
+                txt.set("data-%s" % k, str(v))
+        txt.text = str(op.get("value", ""))
+        return True, "text added"
+    if otype == "move":
+        dx = float(op.get("dx", 0))
+        dy = float(op.get("dy", 0))
+        tx = "translate(%s,%s)" % (fmt_float(dx), fmt_float(dy))
+        prev = el.get("transform")
+        el.set("transform", (prev + " " + tx) if prev else tx)
+        return True, "moved"
+    if otype == "set_stroke":
+        target = el
+        if tag(el) == "g":
+            target = next((c for c in el.iter() if tag(c) in ("rect", "line", "polyline")), el)
+        target.set("stroke", str(op.get("value", "#1F2933")))
+        if op.get("width") is not None:
+            target.set("stroke-width", str(op.get("width")))
+        return True, "stroke set"
     if otype == "retag_edge":
         if not (el.get("id") or "").startswith("edge-"):
             return False, "retag_edge target is not an edge group"
