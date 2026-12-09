@@ -300,7 +300,11 @@ def layout(model):
         b["x"] += shift_x
 
     canvas_h = y_cursor + MARGIN
-    canvas_w += 2 * MARGIN
+    span = (max([n.x + n.w / 2 for n in nodes] +
+                [b["x"] + b["w"] for b in group_boxes.values()] + [0.0])
+            - min([n.x - n.w / 2 for n in nodes] +
+                  [b["x"] for b in group_boxes.values()] + [0.0]))
+    canvas_w = max(span + 2 * MARGIN, 480.0)
     if model.get("canvas_width"):
         canvas_w = max(canvas_w, float(model["canvas_width"]))
     return nodes, groups, group_boxes, rank, back, canvas_w, canvas_h
@@ -463,6 +467,11 @@ def render(model, skill_root, report_path=None):
     palettes = load_palettes(skill_root)
     symbols = load_symbols(skill_root)
     nodes, groups, group_boxes, rank, back, canvas_w, canvas_h = layout(model)
+    _min_x = min([n.x - n.w / 2 for n in nodes] +
+                 [b["x"] for b in group_boxes.values()] + [0.0])
+    _max_x = max([n.x + n.w / 2 for n in nodes] +
+                 [b["x"] + b["w"] for b in group_boxes.values()] + [0.0])
+    content_cx = MARGIN + (_min_x + _max_x) / 2.0
 
     # legend estimation: one shared layout used for canvas sizing AND drawing,
     # so the legend can never be clipped or overlap its own columns
@@ -474,8 +483,23 @@ def render(model, skill_root, report_path=None):
                     + [("extra", ex) for ex in (model.get("legend_extra") or [])])
     legend_lines = len(legend_items)
     avail_w = canvas_w - 2 * MARGIN
+    if legend_lines >= 8 and canvas_w < 2 * MARGIN + 150 + 2 * 330:
+        canvas_w = 2 * MARGIN + 150 + 2 * 330
+    avail_w = canvas_w - 2 * MARGIN
+    # centre the figure horizontally in the final canvas (legend is full-width)
+    extra_x = canvas_w - (_max_x - _min_x) - 2 * MARGIN
+    if extra_x > 2:
+        shift2 = extra_x / 2.0
+        for n in nodes:
+            n.x += shift2
+        for b in group_boxes.values():
+            b["x"] += shift2
+        content_cx += shift2
     legend_col_w = 330.0
     legend_cols = max(1, min(3, int((avail_w - 150) // legend_col_w)))
+    if legend_cols == 1 and legend_lines >= 8 and (avail_w - 150) >= 2 * 250:
+        legend_cols = 2
+        legend_col_w = (avail_w - 150) / 2.0
     while legend_cols > 1 and 150 + legend_cols * legend_col_w > avail_w:
         legend_cols -= 1
     legend_rows = max(1, math.ceil(legend_lines / legend_cols))
@@ -487,7 +511,7 @@ def render(model, skill_root, report_path=None):
                    ("%s: %s" % (it.get("key", "?"), it.get("meaning", ""))))
             legend_max_lines = max(legend_max_lines,
                                    len(wrap_label(txt, legend_col_w - 46, F_LEGEND)))
-    legend_row_h = (F_LEGEND + 7.0) * legend_max_lines
+    legend_row_h = (F_LEGEND + 9.0) * legend_max_lines + 2.0
     legend_h = (30.0 + legend_rows * legend_row_h + 12.0) if legend_lines else 0.0
     if legend_h:
         canvas_h += legend_h
@@ -500,24 +524,24 @@ def render(model, skill_root, report_path=None):
     if figure_label:
         top_extra += 14.0
     canvas_h += top_extra
-    canvas_h += 34.0  # clearance between title band and content
+    canvas_h += 52.0  # clearance between title band and content
 
     dw = Drawing(canvas_w, canvas_h, model.get("physical_width_mm"))
 
     # title
     y0 = MARGIN / 2 + 4
     if figure_label:
-        dw.text(canvas_w / 2, y0 + 10, figure_label, size=12.5, fill=C_SUB,
+        dw.text(content_cx, y0 + 10, figure_label, size=12.5, fill=C_SUB,
                 anchor="middle", weight="bold", cls="figure-label")
         y0 += 16.0
     if title:
-        dw.text(canvas_w / 2, y0 + F_TITLE - 4, title, size=F_TITLE,
+        dw.text(content_cx, y0 + F_TITLE - 4, title, size=F_TITLE,
                 fill=C_TEXT, anchor="middle", weight="bold", cls="title")
         y0 += F_TITLE + 10.0
 
     # content starts below the title band with clearance (title overlap is a
     # reviewer-visible defect, so reserve explicit room)
-    shift_y = top_extra + 34.0
+    shift_y = top_extra + 52.0
     for n in nodes:
         n.y += shift_y
     for b in group_boxes.values():
@@ -727,7 +751,7 @@ def main():
     args = ap.parse_args()
     skill_root = args.skill_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-    with open(args.model, "r", encoding="utf-8") as fh:
+    with open(args.model, "r", encoding="utf-8-sig") as fh:
         model = json.load(fh)
     findings = check_model(model)
     if findings["errors"]:
