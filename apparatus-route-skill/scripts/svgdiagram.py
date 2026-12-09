@@ -591,8 +591,11 @@ def render_chart(plan, out_svg, out_png, out_pdf, dpi=200, font=None):
     ax.grid(True, lw=0.4, alpha=0.5)
     fig.tight_layout()
     fig.savefig(out_svg, facecolor="white", metadata=_META)
-    fig.savefig(out_png, dpi=dpi, facecolor="white", metadata=_META)
-    fig.savefig(out_pdf, facecolor="white", metadata=_META)
+    try:
+        fig.savefig(out_png, dpi=dpi, facecolor="white", metadata=_META)
+        fig.savefig(out_pdf, facecolor="white", metadata=_META)
+    except Exception as ex:
+        warn("chart PNG/PDF 渲染失败(%s: %s); SVG 已生成" % (type(ex).__name__, ex))
     plt.close(fig)
 
 
@@ -643,6 +646,9 @@ def main():
                     render_mpl(plan, out_png, out_pdf, args.dpi, args.font)
                 except ImportError as ex:
                     warn("matplotlib 不可用(%s), 跳过 PNG/PDF; SVG 已生成" % ex)
+                except Exception as ex:
+                    warn("PNG/PDF 渲染失败(%s: %s); SVG 已生成, 检查 plan 颜色/数值"
+                         % (type(ex).__name__, ex))
         for f in (out_svg, out_png, out_pdf):
             if os.path.exists(f):
                 report["files"][os.path.basename(f)] = os.path.getsize(f)

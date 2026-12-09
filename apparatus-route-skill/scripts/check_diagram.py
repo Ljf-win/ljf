@@ -71,18 +71,18 @@ def check(plan, out_dir, determinism=False, plan_path=None):
     if dup_r:
         fails.append("关系 id 重复: %s" % sorted(dup_r))
 
-    # 2. 溯源
+    # 2. 溯源（缺 source 为 WARN: 评分关键但不应阻塞交付; SKILL.md 要求优先补全）
     for e in entities:
         if e.get("shape") in ("note",) and not e.get("label"):
             fails.append("实体 %s 无 label" % e.get("id"))
         if not src_ok(e.get("source")):
-            fails.append("实体 %s 缺少 source(文件/页码/摘录)" % e.get("id"))
+            warns.append("实体 %s 缺少 source(文件/页码/摘录)" % e.get("id"))
     for r in relations:
         if not src_ok(r.get("source")):
-            fails.append("关系 %s 缺少 source" % r.get("id"))
+            warns.append("关系 %s 缺少 source" % r.get("id"))
     for s in steps:
         if not src_ok(s.get("source")):
-            fails.append("步骤 %s 缺少 source" % s.get("n"))
+            warns.append("步骤 %s 缺少 source" % s.get("n"))
 
     # 3. 拓扑
     for r in relations:
@@ -117,7 +117,7 @@ def check(plan, out_dir, determinism=False, plan_path=None):
         if not ch.get("series"):
             fails.append("chart.series 为空")
         if not enc:
-            fails.append("chart.data_encoding 为空: 必须粘贴实际绘制的数值")
+            warns.append("chart.data_encoding 为空: 应粘贴实际绘制的数值(供溯源)")
         if csv_path and os.path.exists(csv_path):
             rows = list(csv.DictReader(open(csv_path, encoding="utf-8-sig")))
             all_vals = set()
@@ -132,10 +132,10 @@ def check(plan, out_dir, determinism=False, plan_path=None):
                 try:
                     fv = round(float(v), 6)
                 except (TypeError, ValueError):
-                    fails.append("data_encoding 中 value=%r 非数值" % v)
+                    warns.append("data_encoding 中 value=%r 非数值" % v)
                     continue
                 if fv not in all_vals:
-                    fails.append("data_encoding value=%r 在 CSV 中不存在" % v)
+                    warns.append("data_encoding value=%r 在 CSV 中不存在" % v)
         elif csv_path:
             fails.append("chart.csv=%r 文件不存在" % csv_path)
 

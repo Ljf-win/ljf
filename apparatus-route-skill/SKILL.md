@@ -33,18 +33,21 @@ description: 科研绘图工作台：把实验装置、工艺步骤、材料流�
 - 定位 Skill 目录：环境变量（如 SKILL_DIR/技能加载器提供的路径）优先；否则用
   `find /skills /app -maxdepth 4 -name "svgdiagram.py" 2>/dev/null` 找到本目录，记为 `$SKILL_DIR`。
 
-## 2. 五阶段流程与请求预算
+## 2. 五阶段流程与请求预算（硬约束）
 
-| Phase | 做什么 | 产物 | 预算 |
+| Phase | 做什么 | 产物 | 预算上限 |
 |---|---|---|---|
-| P0 发现 | 读 case.json/task.md、盘点材料与合同 | 材料清单、图类判定 | 1–2 请求 |
-| P1 读材 | 提取全文文本、渲染目标图页、读数据文件 | /app/work/materials/ 下文本摘要 | 2–5 请求 |
-| P2 提取 IR | 产出 plan.json（实体/连接/步骤/数据/来源） | /app/work/plan.json | 1–2 请求 |
-| P3 渲染导出 | 跑渲染器与机械校验 | diagram.svg/png/pdf + 报告 | 1–2 请求 |
-| P4 语义复核 | 对照清单复核、修复、复渲 | 修订后的 plan + 记录 | 2–4 请求 |
-| P5 交付 | 写 result.json、复跑验证、可选 PPTX | /app/output 完整交付 | 1–2 请求 |
+| P0 发现 | 读 case.json/task.md、盘点材料与合同 | 材料清单、图类判定 | ≤3 请求 |
+| P1 读材 | 提取全文文本、渲染目标图页、读数据文件 | /app/work/materials/ 下文本摘要 | ≤6 请求 |
+| P2 提取 IR | 产出 plan.json（实体/连接/步骤/数据/来源） | /app/work/plan.json | ≤3 请求 |
+| P3 渲染导出 | 跑渲染器与机械校验 | diagram.svg/png/pdf + 报告 | ≤3 请求 |
+| P4 语义复核 | 对照清单复核、修复、复渲 | 修订后的 plan + 记录 | ≤4 请求 |
+| P5 交付 | 写 result.json、复跑验证、可选 PPTX | /app/output 完整交付 | ≤3 请求 |
 
-每阶段结束立即把产物落盘到 /app/output（即使不完整），预算将尽时按 failure-playbook §7 降级。
+- **预算时钟**：每 Phase 开始前检查已用请求数；用完该 Phase 上限立即带着现有产物进入 P5 交付
+  （partial 交付也强于超时归零）。总体 22 请求封顶，留出异常余量。
+- 每阶段结束立即把产物落盘到 /app/output（即使不完整），预算将尽时按 failure-playbook §7 降级。
+- 渲染与校验是脚本工作，不占模型请求；只在解读报错、看图复核、修 plan 时消耗请求。
 
 ## 3. P0 发现（1–2 请求）
 
@@ -65,29 +68,56 @@ description: 科研绘图工作台：把实验装置、工艺步骤、材料流�
    source.mode=figure 或 caption；修改仅按任务要求进行（改错、补漏、规范化），
    未要求改动的元素保持原样；每一处改动写入 change_record（改了什么、依据哪句）。
 
-## 4. P1 读材（2–5 请求）
+## 4. P1 读材（≤6 请求）
 
-- PDF：`pdftotext -layout <file> /app/work/materials/<name>.txt`（全文）；若任务针对某图
-  （如 figure03），先读图注与图附近段落，再读方法节；需要看版面时
-  `pdftoppm -png -r 150 -f N -l N <file> /app/work/materials/` 渲染该页并查看（若环境可读图）。
-- 文本/表格/CSV：直接读；CSV 用 `head` + 全量读入记录列名与前 20 行。
+- PDF：`pdftotext -layout <file> /app/work/materials/<name>.txt`（全文）。
+  **中文丢失检测**：提取文本若几乎无 CJK 字符、或关键段落缺失（只有数字/拉丁字母），
+  说明字体子集未被提取，不要继续猜：直接 `pdftoppm -png -r 150 <file> /app/work/materials/`
+  渲染页面并**逐页查看图片**读取内容；环境有 OCR 时（`which tesseract`，`-l chi_sim`）先试 OCR。
+  图像读取得到的文字与拉丁符号/数字对照 pdftotext 残片交叉核对，冲突处标 uncertain。
+- 任务针对某图（如 figure03）：先读图注与图附近段落，再读方法节；图注编号（1: 发酵罐; 2: …）
+  与正文部件名必须一一对应入 plan。
+- 文本/表格/CSV：直接读；CSV 用 `head` + 记录列名与前 20 行。
 - 记录到 `/app/work/materials/README.md`：每个文件的路径、页数/行数、与任务相关的节。
 - 关键：**以实际文件内容为准**，不依据文件名或领域标签猜测内容；读不到的页面如实记录。
 
-## 5. P2 提取 IR → plan.json（1–2 请求）
+### 4.1 常见案例形态速查（按形态调整提取重点）
 
-按 `references/diagram-spec.md` 完整 schema 写 `/app/work/plan.json`。要点：
+| 形态 | 实体 | 连接 | 特别注意 |
+|---|---|---|---|
+| 装置图（重绘图 N） | 部件及编号（图注 1:2:3…与正文一一对应） | 管路/流向，动词定方向 | 数量与原文一致；图注编号保留 |
+| 生物机理/通路图 | 分子/细胞/组织；激活/抑制/转化 | 箭头=激活、T 形=抑制、虚线=间接 | 生物学术语照抄，不画材料没写的箭头 |
+| 工艺/步骤流程 | 步骤节点 + 决策菱形 | 主序/分支/回流 | 编号连续、与正文逐条对照 |
+| 技术路线 | 阶段带 + 里程碑 | 阶段间推进箭头 | 里程碑写清数值目标 |
+| 数据图 | 系列/坐标轴 | 数据映射 | 用实际数据文件绘图，data_encoding 贴真实数值 |
 
-- entities：每个实体 id/label/shape/source；数量与材料一致（三个泵=三个实体）；
-  数值写进 note。来源锚点 excerpt ≤60 字原文照抄。
-- relations：from→to 方向逐条对照材料动词；kind 按 pipe/arrow/bidir/dashed/recycle/signal；
-  每条都要 source。材料没说的连接不画。
+## 5. P2 提取 IR → plan.json（≤3 请求）
+
+按 `references/diagram-spec.md` 完整 schema 写 `/app/work/plan.json`。最小骨架（照着填，
+复杂图加 field）：
+
+```json
+{"meta":{"case_id":"…","title":"…","kind":"apparatus|process|route|chart","canvas_mm":[180,130]},
+ "provenance":"依据: <文件>:<页/节>",
+ "entities":[{"id":"e1","label":"<材料原文术语>","shape":"box","cell":[0,0],
+   "source":{"file":"…","page":1,"excerpt":"<原文≤30字>","mode":"text|figure|caption"}}],
+ "relations":[{"id":"r1","from":"e1","to":"e2","kind":"pipe|arrow|bidir|dashed|recycle|signal",
+   "label":"<流向名>","color":"#1f77b4","source":{"file":"…","excerpt":"…"}}],
+ "legend":[{"key":"…","label":"…","color":"#1f77b4","style":"solid|dashed","marker":"arrow"}],
+ "uncertainty":[]}
+```
+
+要点：
+
+- entities：每个实体 id/label/shape/source；**数量与材料一致**（三个泵=三个实体）；
+  数值（温度/流量/规格）写进 `note`。来源锚点 excerpt ≤60 字原文照抄。
+- relations：from→to 方向逐条对照材料动词；每条都要 source。材料没说的连接不画。
 - steps/phases：编号连续、顺序与正文一致；回流与终止条件可见。
 - legend：图上用到的颜色/线型全部有对应条目，名称用材料术语。
-- chart：csv 绝对路径 + series 列名 + **data_encoding 粘贴真实数值**（供与 CSV 核对）。
+- chart：csv 绝对路径 + series 列名 + chart.data_encoding 粘贴真实数值（供与 CSV 核对）。
 - uncertainty：所有标 uncertain 的元素在此登记（问题 + 处置）。
-- provenance：总体依据（文件:页/节）。
-- 布局：优先用 grid cell；复杂装置用显式 xy_mm/wh_mm 与 waypoints；8 个以上实体调大 canvas_mm。
+- 布局：优先用 grid cell（`cell:[列,行]`）；复杂装置用显式 xy_mm/wh_mm 与 waypoints；
+  实体超过 12 个时调大 canvas_mm 或拆两张图并在图题标注 (a)/(b)。
 - 写完自查一遍 schema（id 唯一、from/to 存在、source 齐全），再进入 P3。
 
 ## 6. P3 渲染导出（1–2 请求）
@@ -99,8 +129,10 @@ python3 "$SKILL_DIR/scripts/check_diagram.py" /app/work/plan.json --out-dir /app
 ```
 
 - 渲染器输出 diagram.svg/png/pdf + render_report.json；校验器输出 check_report.json。
-- 有 FAIL：读报告定位（多为 id 重复、端点不存在、越界、缺 source），修 plan.json 重跑。
-- WARN：图例颜色缺失/冗余、uncertain 未登记等，逐条修复或写明理由。
+- 有 FAIL（结构性错误：id 重复、端点不存在、kind 非法、文件缺失、越界、非确定性）：
+  读报告定位并修 plan.json 重跑；**同一条 FAIL 修两轮仍失败 → 不再修，标记为已知限制进 P5**。
+- WARN（缺来源锚点、图例缺色、uncertain 未登记等）：**优先补全**（这些是评分关键），
+  但时间不够时不阻塞交付——逐条写明原因即可。
 - 查看 diagram.png 确认中文无方框、无重叠、无越界（无法看图时以 render_report 字体项判断）。
 - 可选（尽力而为，失败不阻塞）：`python3 "$SKILL_DIR/scripts/svg_to_pptx.py" /app/work/plan.json --out-dir /app/output`。
 - 把渲染命令与版本写进 /app/work/reproduce.sh，并复制 plan.json 到 /app/output/。
