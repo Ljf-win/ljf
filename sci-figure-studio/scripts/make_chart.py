@@ -155,8 +155,21 @@ def render(d: dict, skill_root):
     margin_r = 40.0
     legend_h = 58.0
     title_h = (F_TITLE + 22.0) if d.get("title") else 0.0
+    _csrcs = set()
+    for _s in (d.get("series") or []):
+        _v = (_s.get("evidence") or {}).get("source")
+        if _v:
+            _csrcs.add(str(_v))
+    for _a in ("x", "y"):
+        _v = ((d.get(_a) or {}).get("evidence") or {}).get("source")
+        if _v:
+            _csrcs.add(str(_v))
+    if d.get("source"):
+        _csrcs.add(str(d["source"]))
+    caption_text = "Source: " + "; ".join(sorted(_csrcs)[:3]) if _csrcs else ""
+    caption_h = 20.0 if caption_text else 0.0
     W = margin_l + plot_w + margin_r
-    H = MARGIN / 2 + title_h + plot_h + margin_b + legend_h
+    H = MARGIN / 2 + title_h + plot_h + margin_b + legend_h + caption_h
 
     dw = Drawing(W, H, d.get("physical_width_mm"))
     y_top = MARGIN / 2 + title_h
@@ -210,7 +223,7 @@ def render(d: dict, skill_root):
     # y label (rotated)
     if (x.get("y_label") or {}).get("label") or d.get("y", {}).get("label"):
         ylab = d.get("y", {}).get("label", "")
-        dw.text(plot_x0 - margin_l + 16, plot_y0 + plot_h / 2, ylab, size=F_AXIS,
+        dw.text(plot_x0 - margin_l + 30, plot_y0 + plot_h / 2, ylab, size=F_AXIS,
                 fill=C_TEXT, anchor="middle", rotate=90.0, cls="y-axis-label")
     # x categories
     for i, c in enumerate(cats):
@@ -250,6 +263,10 @@ def render(d: dict, skill_root):
                               cls="bar", data=data)
                 dw.rect(x0, y_top, bw, h, rx=0, fill=color, stroke="none", sw=0,
                         cls="bar-rect")
+                if len(cats) <= 8:
+                    dw.text(x0 + bw / 2, y_top - 3.5, fmt_float(v, 6).rstrip("0").rstrip("."),
+                            size=F_TICK - 0.5, fill=C_TEXT, anchor="middle",
+                            cls="value-label")
                 if errs and errs[i] is not None:
                     ey = errs[i]
                     top, bot = Y(v + ey), Y(v - ey)
@@ -324,6 +341,11 @@ def render(d: dict, skill_root):
                 "%s: %s" % (extra.get("key", "?"), extra.get("meaning", "")),
                 size=F_LEGEND, fill=C_SUB, anchor="start", cls="legend-text")
     dw.group_close()
+
+    # source attribution
+    if caption_text:
+        dw.text(MARGIN, H - caption_h + 14.0, caption_text, size=9.5,
+                fill=C_SUB, anchor="start", cls="source-caption")
 
     report = {
         "chart_type": ct,
