@@ -1,5 +1,7 @@
 # sci-figure-studio — 科研示意图生成与编辑 Skill
 
+License: MIT（见 LICENSE.txt）。示例材料 Hülskamp et al. 2021 为 CC BY 4.0。
+
 把「来源材料 → 可编辑图稿 → 合规导出件」的全链路做成 Agent 可执行、结果可
 独立复核的工作流。入口 `SKILL.md`，脚本与资源如下：
 
@@ -15,7 +17,8 @@ scripts/
                                数值字符串自动矫正）
   verify_svg.py               回读核对（关系语义、箭头几何方向、包含、图例、柱高反算；
                                图表基线取自轴线，篡改精确定位到元素）
-  edit_svg.py                 源保留编辑（未动元素 preserved 证明；retag 重算箭头几何）
+  edit_svg.py                 源保留编辑（未动元素 preserved 证明；set_text/set_fill/set_stroke/
+                                add_text/move/delete/add_data/retag_edge，retag 重算箭头几何）
   export_svg.py               PNG/PDF 导出（降级链 + 分辨率/白底/页尺寸/字体嵌入检查）
   assemble_result.py          从真实产物自动装配 result.json（不手写、不编造）
   check_result.py             result.json 对照 case 契约校验
