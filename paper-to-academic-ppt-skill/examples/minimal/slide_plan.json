@@ -1,0 +1,89 @@
+{
+  "schema_version": "slide-plan/v1",
+  "example_only": true,
+  "deck": {
+    "case_id": "synthetic-minimal-example",
+    "presentation_title": "Synthetic evidence-first interface example",
+    "template": null,
+    "starting_deck": null,
+    "allow_no_template": true,
+    "slide_count": 2,
+    "audience": "Developers evaluating the example interface",
+    "duration_minutes": 1,
+    "language": "English",
+    "uncertainty": ["Synthetic example only: it contains no scientific result and does not demonstrate template preservation or PDF indexing."]
+  },
+  "slides": [
+    {
+      "slide_id": "S01",
+      "slide_type": "cover",
+      "action": "append",
+      "layout": "cover",
+      "layout_index": 0,
+      "title": "Evidence-first slide construction",
+      "takeaway": "Synthetic example only — not a benchmark answer",
+      "timing_seconds": 20,
+      "source_note": "Synthetic source.md; no scientific content or formal case result.",
+      "bullets": [],
+      "claims": [],
+      "speaker_notes": {
+        "talk_track": "Open by stating that this miniature run tests the interface and audit trail, rather than any research finding.",
+        "transition": "The next page uses one exact sentence from the toy source as its traceable support.",
+        "emphasis": "The words synthetic and example only are part of the result, not decoration.",
+        "qa_backup": "Point the reviewer to case.json for the output fields and to source.md for all permitted content."
+      },
+      "uncertainty": ["No real template or paper is used in this minimal example."]
+    },
+    {
+      "slide_id": "S02",
+      "slide_type": "content",
+      "action": "append",
+      "layout": "text",
+      "layout_index": 1,
+      "title": "A source card becomes an auditable record in the toy pipeline",
+      "takeaway": "The toy record keeps input identity and completion status available for review.",
+      "timing_seconds": 40,
+      "source_note": "Synthetic source.md, paragraph 2; exact quote is embedded in notes and evidence_map.json.",
+      "bullets": [
+        {
+          "text": "Toy pipeline: read one source card → write one traceable output record.",
+          "level": 0,
+          "claim_ids": ["S02-C01"]
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "S02-C01",
+          "statement": "The toy pipeline reads a card and writes a record.",
+          "status": "supported",
+          "transformation": "verbatim",
+          "calculation": null,
+          "evidence": [
+            {
+              "source_id": "toy-source-p2",
+              "source_path": "examples/minimal/source.md",
+              "source_sha256": null,
+              "pdf_page": 1,
+              "printed_page": null,
+              "section": "Synthetic toy source",
+              "locator": "source.md paragraph 2",
+              "evidence_type": "text",
+              "extraction": "plain_text",
+              "support": "direct",
+              "bbox_points": null,
+              "exact_quote": "The toy pipeline reads a card and writes a record."
+            }
+          ]
+        }
+      ],
+      "visual": null,
+      "uncertainty": ["This claim describes only the supplied toy text and cannot be generalized to a real research pipeline."],
+      "speaker_notes": {
+        "talk_track": "Explain the relationship rather than reading the arrow: an input identifier and run status remain attached to the record, allowing a second person to inspect what happened.",
+        "transition": "",
+        "emphasis": "Evidence is linked to the claim before layout; the status remains partial until real rendering and validation finish.",
+        "qa_backup": "The source continues: the record names its input and status so that a reviewer can distinguish a completed run from a partial one."
+      }
+    }
+  ]
+}

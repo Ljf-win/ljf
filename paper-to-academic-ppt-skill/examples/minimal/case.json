@@ -1,0 +1,16 @@
+{
+  "case_id": "synthetic-minimal-example",
+  "example_only": true,
+  "description": "Synthetic interface example; not a fixed test case and not a scientific claim.",
+  "materials": [
+    {"path": "examples/minimal/source.md", "role": "synthetic source"}
+  ],
+  "output_contract": {
+    "presentation": "Editable PPTX path",
+    "evidence_map": "Page-level evidence map path",
+    "status": "complete or partial",
+    "sources": "Original source list",
+    "uncertainty": "Limits of the run",
+    "change_records": "Actual modifications and reasons"
+  }
+}
