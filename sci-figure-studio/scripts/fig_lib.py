@@ -33,7 +33,7 @@ FONT_STACK = (
     "'Noto Sans CJK SC', 'Noto Sans SC', sans-serif"
 )
 C_TEXT = "#1F2933"
-C_SUB = "#6B7280"
+C_SUB = "#4B5563"
 C_EDGE = "#1F2933"
 C_GROUP_STROKE = "#9AA5B1"
 C_GROUP_LABEL = "#4B5563"
