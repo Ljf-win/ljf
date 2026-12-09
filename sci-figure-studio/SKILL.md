@@ -89,7 +89,13 @@ figures_tables（图表清单与页码）、SVG 元素清单（编辑案例用�
 `/app/work/review.md`，每条关系回答六问（R1 引文逐字？R2 方向语义——
 被动语态/否定句/部分恢复逐项查表？R3 因果层级？R4 数值单位保真？R5 矛盾
 证据？R6 每个元素都有出处？）。句式→编码对照表、图表判读补充见
-`references/scientific-review.md`。**写不完 review.md 不许渲染。**
+`references/scientific-review.md`。**写不完 review.md 不许渲染。** 六问
+每条一行即可（`r3: 引文✓ 方向被动→B_to_A 层级间接 数值- 矛盾无`），不要
+写长段落。
+
+同一步把发现记进两个 JSON（脚本会原样带进 result.json，不要交给 Step 7
+再补）：`/app/work/uncertainty.json`（字符串数组）与
+`/app/work/change_records.json`（`[{"step","change","why"}]` 数组）。
 
 然后写 `/app/work/relation_table.json`（实体表 + 关系表 + 组，形状见
 `references/output-schema.md` §2）：
@@ -178,27 +184,50 @@ python /skills/weekly-skill/scripts/export_svg.py /app/work/figure.svg \
 references/export-presets.md）。把 figure.svg 和 model.json/data.json 拷进
 /app/output 作为可编辑主源；导出的 PNG 即渲染预览。
 
-## Step 7 — 契约输出与复核（1 次请求）
+## Step 7 — 契约输出与复核（脚本自动装配，≤1 次请求）
 
-1. 把 `/app/output/result.json` 补成终稿：契约字段按 output-schema.md §5
-   映射填充——`editable_source`（SVG + model 路径与说明）、
-   `exported_artifacts`（导出报告逐件：格式/dpi/后端/检查）、
-   `rendered_preview`（PNG 路径）、`entity_relation_table`（两表内容或
-   model.json 路径 + 计数）、`verification_report`（verify 摘要: pass/fail/
-   warn 计数 + verify.json 路径）、`sources`（来源文档/DOI + sha256）；
-   未产出的字段保持 null + 原因；`status` 只有 verify 通过且导出全成才
-   `complete`，否则 `partial` + 残留项说明。`uncertainty` 列实体歧义、
-   unknown 方向、材料冲突；`change_records` 讲清生成/编辑轨迹。
-2. 校验直到退出码为 0：
+1. **不要手写 result.json 终稿**。确认 `/app/work/uncertainty.json`
+   （字符串数组：实体歧义、unknown 方向、材料冲突、缺口）与
+   `/app/work/change_records.json`（对象数组：step/change/why）已落盘，
+   然后自动装配：
+
+```bash
+python /skills/weekly-skill/scripts/assemble_result.py \
+  --case /input/case.json --work /app/work --output /app/output
+```
+
+   脚本从真实产物装配：`editable_source`（figure.svg + model/data.json）、
+   `exported_artifacts`（export_report 逐件）、`rendered_preview`（PNG 路径）、
+   `entity_relation_table`（实体/关系/组计数或图表系列计数 + 明细路径）、
+   `verification_report`（pass/fail/warn + verify.json 路径）、`sources`
+   （sha256）、`uncertainty`/`change_records`（你写的内容原样带出）、
+   `execution_log`；任何缺失字段保持 null + null_reasons。status 由脚本按
+   事实判定：verify fail=0 且导出全成且有 PNG → `complete`；有输出但不齐 →
+   `partial`（附 status_reason）；只有保底 → `failed_render`。装配后校验：
 
 ```bash
 python /skills/weekly-skill/scripts/check_result.py \
   --result /app/output/result.json --case /input/case.json
 ```
 
-3. 完成前三问：每条画出的关系都能在材料里找到逐字引文吗（抽查 3 条
+   直到退出码 0。
+
+2. 完成前三问：每条画出的关系都能在材料里找到逐字引文吗（抽查 3 条
    data-evidence-quote）？箭头方向语义与几何都对吗？未答字段全部 null +
    原因了吗？任何一问答"否" → 回对应 Step 修复。
+
+## 预算协议（评测：64 次模型请求 / 900 秒，超了直接丢分）
+
+- 各步请求上限：Step 1≤1、Step 3≤5、Step 6 修复≤2、Step 7≤1；其余步骤
+  全是脚本调用（0 请求）。全链控制在 **12 次请求以内**，剩下的是修复与
+  意外余量，不要主动用满。
+- 材料长时先读 materials_index.json 的章节/页清单再定向精读；单次回复
+  只读你要回答的问题需要的那几段，不整篇灌入。
+- **已用 ≥25 次请求 = 进入最小模式**：跳过 review.md 扩充与 legend_extra，
+  只保证 relation_table/data.json 有引文 + 渲染 + 核对 + 导出 + 装配；
+  所有妥协记入 change_records。
+- 任何一步之后都允许中断：保底 result.json 已在 Step 1 落盘，中断不产生
+  空结果。异常先记 uncertainty 再继续，不在一个问题上反复读材料。
 
 ## 编辑已有 SVG（source-preserving）案例
 
