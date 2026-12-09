@@ -28,7 +28,7 @@ def main():
     args = ap.parse_args()
 
     try:
-        with open(args.model, "r", encoding="utf-8") as fh:
+        with open(args.model, "r", encoding="utf-8-sig") as fh:
             model = json.load(fh)
     except Exception as e:
         print(json.dumps({"errors": ["cannot_read_model:%s" % e], "warns": []}))
