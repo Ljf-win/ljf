@@ -1,0 +1,75 @@
+{
+  "_comment": "Semantic drawing grammar. The renderer reads relation types from here; verify_svg.py checks the rendered figure against the same table. Do not edit the drawing by hand - edit model.json and re-render.",
+  "relations": {
+    "activates": {
+      "meaning": "promotes / stimulates / up-regulates",
+      "glyph": "solid line, triangular arrowhead at target",
+      "edge": "solid",
+      "arrow": true,
+      "bar": false
+    },
+    "inhibits": {
+      "meaning": "suppresses / blocks / down-regulates",
+      "glyph": "solid line, perpendicular bar at target",
+      "edge": "solid",
+      "arrow": false,
+      "bar": true
+    },
+    "binds": {
+      "meaning": "physical association without stated direction",
+      "glyph": "line with open circle ends",
+      "edge": "solid",
+      "arrow": false,
+      "bar": false
+    },
+    "modifies": {
+      "meaning": "chemical modification (phosphorylation etc.), arrow + label",
+      "glyph": "solid line, arrowhead, edge label (e.g. P)",
+      "edge": "solid",
+      "arrow": true,
+      "bar": false
+    },
+    "transports": {
+      "meaning": "movement / translocation / secretion",
+      "glyph": "solid line, arrowhead",
+      "edge": "solid",
+      "arrow": true,
+      "bar": false
+    },
+    "indirect": {
+      "meaning": "effect exists but the chain/mechanism is not fully stated",
+      "glyph": "dashed line, arrowhead",
+      "edge": "dashed",
+      "arrow": true,
+      "bar": false
+    },
+    "precedes": {
+      "meaning": "temporal or procedural order (step marker)",
+      "glyph": "solid line, arrowhead, numbered step",
+      "edge": "solid",
+      "arrow": true,
+      "bar": false
+    },
+    "contains": {
+      "meaning": "composition / membership - drawn as a nested box, never an edge",
+      "glyph": "nested group box",
+      "edge": "none",
+      "arrow": false,
+      "bar": false
+    },
+    "parallels": {
+      "meaning": "co-listing without stated interaction - adjacency, no edge",
+      "glyph": "adjacent nodes, no connector",
+      "edge": "none",
+      "arrow": false,
+      "bar": false
+    }
+  },
+  "directions": {
+    "A_to_B": "statement reads from -> to; arrowhead at 'to'",
+    "B_to_A": "statement reads to -> from; arrowhead at 'from'",
+    "bidirectional": "arrowheads at both ends",
+    "unknown": "dashed edge with '?', never guessed"
+  },
+  "palettes_note": "palettes live in palettes.json (colour-blind safe, Okabe-Ito derived)"
+}
