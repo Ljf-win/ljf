@@ -1,0 +1,27 @@
+{
+  "_comment": "Colour-blind-safe palettes (Okabe-Ito derived). The mapping between a category and its colour is derived from the series/category order or an explicit color field - a legend always states the same names in the same colours.",
+  "series": [
+    "#0072B2",
+    "#E69F00",
+    "#009E73",
+    "#CC79A7",
+    "#56B4E9",
+    "#D55E00",
+    "#F0E442",
+    "#999999"
+  ],
+  "node_types": [
+    "#E8EEF9",
+    "#E9F2EC",
+    "#FDF3E7",
+    "#F3EAF7",
+    "#FDF2F2",
+    "#EAF6F6",
+    "#F4F4F4"
+  ],
+  "node_stroke": "#3E4C59",
+  "edge": "#1F2933",
+  "group_stroke": "#9AA5B1",
+  "text": "#1F2933",
+  "text_sub": "#6B7280"
+}
