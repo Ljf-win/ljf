@@ -1,0 +1,48 @@
+{
+  "_comment": "Export presets for common targets. select one in the case constraints or model (export_preset key), override individual fields in the model.",
+  "generic": {
+    "formats": ["svg", "png", "pdf"],
+    "dpi": 300,
+    "physical_width_mm": null,
+    "color_space": "RGB",
+    "font": "Helvetica/Arial/DejaVu Sans + Noto Sans CJK for CJK",
+    "min_font_size_pt": 6,
+    "line_width_min_pt": 0.5
+  },
+  "nature": {
+    "formats": ["svg", "png", "pdf"],
+    "dpi": 300,
+    "physical_width_mm": 89,
+    "color_space": "RGB",
+    "font": "Arial/Helvetica; embed all fonts",
+    "min_font_size_pt": 5,
+    "line_width_min_pt": 0.25
+  },
+  "cell": {
+    "formats": ["svg", "png", "pdf"],
+    "dpi": 300,
+    "physical_width_mm": 85,
+    "color_space": "RGB",
+    "font": "Helvetica; embed all fonts",
+    "min_font_size_pt": 5,
+    "line_width_min_pt": 0.25
+  },
+  "plos": {
+    "formats": ["svg", "png", "pdf"],
+    "dpi": 300,
+    "physical_width_mm": null,
+    "color_space": "RGB",
+    "font": "Arial/Helvetica",
+    "min_font_size_pt": 6,
+    "line_width_min_pt": 0.5
+  },
+  "ieee": {
+    "formats": ["svg", "png", "pdf"],
+    "dpi": 600,
+    "physical_width_mm": 88,
+    "color_space": "RGB",
+    "font": "Times New Roman",
+    "min_font_size_pt": 8,
+    "line_width_min_pt": 0.5
+  }
+}
