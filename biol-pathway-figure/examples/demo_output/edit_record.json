@@ -1,0 +1,138 @@
+{
+ "case_id": "SYN-DEMO-MECHANISM",
+ "base_file": null,
+ "note": "SYNTHETIC EXAMPLE. Newly drawn figure; every element added with its source.",
+ "edits": [
+  {
+   "element_id": "node-BMP2",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "BMP2",
+   "locator": "materials/source1.md#p1",
+   "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-BMPR1A",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "BMPR1A",
+   "locator": "materials/source1.md#p1",
+   "quote": "the transmembrane type I receptor BMPR1A in the plasma membrane",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-SMAD158",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "SMAD1/5/8",
+   "locator": "materials/source1.md#p1",
+   "quote": "phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-SMAD4",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "SMAD4",
+   "locator": "materials/source1.md#p2",
+   "quote": "binds SMAD4 to form the transcription complex",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-SMAD158-SMAD4",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "SMAD1/5/8-SMAD4",
+   "locator": "materials/source1.md#p2",
+   "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-ID1",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "ID1",
+   "locator": "materials/source1.md#p2",
+   "quote": "activates transcription of the target gene ID1",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "node-SMAD7",
+   "action": "added",
+   "change": "new entity",
+   "before": null,
+   "after": "SMAD7",
+   "locator": "materials/source1.md#p3",
+   "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R1",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "BMP2 -bind-> BMPR1A",
+   "locator": "materials/source1.md#p1",
+   "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R2",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "BMPR1A -phosphorylate-> SMAD158",
+   "locator": "materials/source1.md#p1",
+   "quote": "BMPR1A phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R3",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "SMAD158 -transport-> SMAD158-SMAD4",
+   "locator": "materials/source1.md#p1",
+   "quote": "Phosphorylated SMAD1/5/8 dissociates from the receptor and translocates to the nucleus",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R4",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "SMAD4 -bind-> SMAD158-SMAD4",
+   "locator": "materials/source1.md#p2",
+   "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R5",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "SMAD158-SMAD4 -activate-> ID1",
+   "locator": "materials/source1.md#p2",
+   "quote": "The SMAD1/5/8-SMAD4 complex activates transcription of the target gene ID1",
+   "human_confirmed": false
+  },
+  {
+   "element_id": "edge-R6",
+   "action": "added",
+   "change": "new relation",
+   "before": null,
+   "after": "SMAD7 -inhibit-> BMPR1A",
+   "locator": "materials/source1.md#p3",
+   "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation, forming a negative feedback loop",
+   "human_confirmed": false
+  }
+ ],
+ "kept_untouched": 0
+}

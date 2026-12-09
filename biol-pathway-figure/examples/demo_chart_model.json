@@ -1,0 +1,23 @@
+{
+  "title": "ID1 fold change (SYNTHETIC DEMO — not a formal case)",
+  "chart_type": "bar",
+  "categories": ["untreated", "BMP2 24 h", "BMP2 + SMAD7-KD 24 h"],
+  "x_axis_label": "Condition",
+  "y_axis_label": "ID1 mRNA fold change",
+  "unit_note": "fold change vs untreated, mean +/- SD (synthetic values)",
+  "zero_anchor": true,
+  "series": [
+    {
+      "id": "id1",
+      "name": "ID1 mRNA",
+      "values": [1.0, 4.2, 8.1],
+      "errors": [0.2, 0.6, 0.9],
+      "point_evidence": {
+        "0": {"locator": "data/expression.csv#row2", "value": 1.0},
+        "1": {"locator": "data/expression.csv#row3", "value": 4.2},
+        "2": {"locator": "data/expression.csv#row4", "value": 8.1}
+      }
+    }
+  ],
+  "note": "Self-test demo: values copied from data/expression.csv (synthetic)."
+}

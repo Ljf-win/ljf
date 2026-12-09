@@ -1,0 +1,12 @@
+{
+  "workorder_type": "biological_mechanism_pathway",
+  "figure_id": "demo-figure-01",
+  "layout_hint": "top-down compartments: extracellular -> membrane -> cytoplasm -> nucleus",
+  "required": {
+    "entities": ["ligand", "receptor", "intracellular transducer", "transcription complex"],
+    "relations": ["activation", "modification", "transport", "binding"],
+    "compartments": ["extracellular", "plasma membrane", "cytoplasm", "nucleus"]
+  },
+  "output_formats": ["svg", "png", "pdf"],
+  "note": "SELF-TEST DEMO ONLY — synthetic workorder bundled with the Skill."
+}

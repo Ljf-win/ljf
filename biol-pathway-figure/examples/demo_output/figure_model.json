@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "title": "BMP2 / SMAD signaling pathway (SYNTHETIC DEMO — not a formal case)",
+    "schema_version": "figure-model/v1",
+    "note": "Self-test example. Every locator points into examples/demo_input/materials/source1.md."
+  },
+  "compartments": [
+    {"id": "comp-ec", "name": "Extracellular", "band_y0": 40, "band_y1": 210},
+    {"id": "comp-pm", "name": "Plasma membrane", "band_y0": 210, "band_y1": 270},
+    {"id": "comp-cy", "name": "Cytoplasm", "band_y0": 270, "band_y1": 640},
+    {"id": "comp-nu", "name": "Nucleus", "band_y0": 640, "band_y1": 950}
+  ],
+  "entities": [
+    {"id": "BMP2", "type": "small_molecule", "label": "BMP2",
+     "x": 420, "y": 130, "width": 110, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A"}},
+    {"id": "BMPR1A", "type": "receptor", "label": "BMPR1A",
+     "x": 420, "y": 240, "width": 150, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "the transmembrane type I receptor BMPR1A in the plasma membrane"}},
+    {"id": "SMAD158", "type": "protein", "label": "SMAD1/5/8",
+     "x": 420, "y": 390, "width": 170, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8"}},
+    {"id": "SMAD4", "type": "protein", "label": "SMAD4",
+     "x": 760, "y": 560, "width": 150, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p2", "quote": "binds SMAD4 to form the transcription complex"}},
+    {"id": "SMAD158-SMAD4", "type": "complex", "label": "SMAD1/5/8-SMAD4",
+     "x": 760, "y": 700, "width": 230, "height": 60,
+     "evidence": {"locator": "materials/source1.md#p2", "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4"}},
+    {"id": "ID1", "type": "gene", "label": "ID1",
+     "x": 1080, "y": 780, "width": 110, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p2", "quote": "activates transcription of the target gene ID1"}},
+    {"id": "SMAD7", "type": "protein", "label": "SMAD7",
+     "x": 200, "y": 460, "width": 150, "height": 56,
+     "evidence": {"locator": "materials/source1.md#p3", "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation"}}
+  ],
+  "relations": [
+    {"id": "R1", "source": "BMP2", "target": "BMPR1A", "semantics": "bind",
+     "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A"}},
+    {"id": "R2", "source": "BMPR1A", "target": "SMAD158", "semantics": "phosphorylate",
+     "edge_label": "P", "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "BMPR1A phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8"}},
+    {"id": "R3", "source": "SMAD158", "target": "SMAD158-SMAD4", "semantics": "transport",
+     "edge_label": "", "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p1", "quote": "Phosphorylated SMAD1/5/8 dissociates from the receptor and translocates to the nucleus"}},
+    {"id": "R4", "source": "SMAD4", "target": "SMAD158-SMAD4", "semantics": "bind",
+     "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p2", "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4"}},
+    {"id": "R5", "source": "SMAD158-SMAD4", "target": "ID1", "semantics": "activate",
+     "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p2", "quote": "The SMAD1/5/8-SMAD4 complex activates transcription of the target gene ID1"}},
+    {"id": "R6", "source": "SMAD7", "target": "BMPR1A", "semantics": "inhibit",
+     "feedback": true, "evidence_strength": "direct",
+     "evidence": {"locator": "materials/source1.md#p3", "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation, forming a negative feedback loop"}}
+  ],
+  "data_encodings": [
+    {"channel": "shape", "rule": "entity type",
+     "mapping": {"gene": "ellipse (italic)", "protein": "rounded rectangle",
+                 "complex": "hexagon", "small_molecule": "circle",
+                 "receptor": "rounded rectangle straddling the membrane band"}},
+    {"channel": "fill_color", "rule": "entity type",
+     "mapping": {"gene": "#E69F00", "protein": "#56B4E9", "complex": "#CC79A7",
+                 "small_molecule": "#009E73", "receptor": "#56B4E9"}},
+    {"channel": "arrow_head", "rule": "interaction semantics",
+     "mapping": {"activate": "closed triangle", "inhibit": "bar",
+                 "phosphorylate": "circle + P label", "bind": "no head",
+                 "transport": "open triangle"}},
+    {"channel": "line_style", "rule": "evidence strength",
+     "mapping": {"direct": "solid", "inferred": "dashed", "uncertain": "dotted"}}
+  ],
+  "legend": [
+    {"id": "L1", "title": "Entity types", "kind": "entity_type"},
+    {"id": "L2", "title": "Interaction semantics", "kind": "relation_type"},
+    {"id": "L3", "title": "Evidence strength", "kind": "line_style"}
+  ]
+}

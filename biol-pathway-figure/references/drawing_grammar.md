@@ -1,0 +1,111 @@
+# Drawing grammar — biological entities, relations, layout, legend
+
+This is the normative grammar for every figure this Skill produces. The agent
+must resolve every node/edge against these rules BEFORE writing the model.
+When the source material conflicts with a rule, follow the material and record
+the conflict in exceptions.
+
+## 1. Entity taxonomy (shape + fill = type)
+
+| type | drawn as | fill (Okabe-Ito) | label style | examples |
+|---|---|---|---|---|
+| gene | ellipse | #E69F00 | italic | ID1, Myc |
+| protein | rounded rectangle | #56B4E9 | upright | SMAD1, EGFR |
+| complex | hexagon | #CC79A7 | upright | SMAD1/5/8-SMAD4, AP-1 |
+| small_molecule | circle | #009E73 | upright | BMP2 ligand, cAMP |
+| cell_type | large dashed container | #D55E00 outline | upright | T cell, macrophage |
+| organelle | pill | #F0E442 | upright | mitochondria |
+| receptor | rounded rect STRADDLING the membrane band | #56B4E9 | upright | BMPR1A, EGFR |
+| other | rounded rectangle | #D0D0D0 | upright | stimulus, phenotype |
+
+A node is drawn with exactly ONE type. Never merge two entity types into one
+node (a gene and its product are two nodes, or one node whose type follows the
+role it plays in THIS mechanism, with the naming distinction noted in
+content_map).
+
+## 2. Naming rules
+
+- Human gene symbol: italic, e.g. *ID1*; human protein: upright, e.g. SMAD1.
+  Mouse: first letter caps italic gene (Id1); protein upright caps (ID1).
+- Keep the spelling used by the source. If the source does not distinguish
+  gene/protein (common in papers), keep the source spelling, mark
+  uncertainty in content_map, and note it in exceptions.
+- Synonyms / old names: draw the CURRENT symbol and put the synonym in
+  content_map (`synonyms`). Never draw two nodes for one entity.
+- Family members drawn together in one node ("SMAD1/5/8") only when the source
+  states they act identically; otherwise draw each member.
+- Complex vs family: a complex gets a `complex` node with its components named
+  in content_map; a family node gets a `protein` node with the family list in
+  content_map.
+
+## 3. Relation semantics (arrow = claim)
+
+| semantics | head | line color | label | use when source says |
+|---|---|---|---|---|
+| activate | closed triangle | #1B9E77 | (none) | promotes, induces, stimulates, upregulates |
+| inhibit | perpendicular bar | #D95F02 | (none) | inhibits, suppresses, blocks, downregulates |
+| phosphorylate | filled circle + "P" | #7570B3 | P | phosphorylates |
+| ubiquitinate | filled circle + "Ub" | #7570B3 | Ub | ubiquitinates |
+| modify | filled circle | #7570B3 | Me/Ac/etc | other covalent modification |
+| bind | no head | #666666 | (none) | binds, interacts with, associates |
+| transport | open triangle | #1F78B4 | (none) | translocates, moves to, is imported |
+| convert | diamond | #7F7F7F | (none) | cleaves to, converts to, generates |
+| recruit | triangle, dashed | #1B9E77 | (none) | recruits, relocates |
+| unknown | open triangle, dashed | #555555 | ? | direction/sign unclear in source |
+
+Direction rule: the arrow runs source → target exactly as the source states
+(e.g. "A activates B" = A → B). If the source only says "A and B interact"
+without direction, use `bind` with no head — never invent a direction. If the
+source states an interaction but its sign is unknown, use `unknown` and file an
+exception.
+
+Evidence strength (line style): direct statement or shown experiment = solid;
+indirect/inferred from context = dashed; contradictory sources or explicitly
+uncertain = dotted. The strength applies per edge, from ITS evidence.
+
+## 4. Compartment rules
+
+- Canonical vertical order (top → bottom): extracellular → plasma membrane
+  (thin band) → cytoplasm → nucleus. Only include compartments the source
+  supports. Additional compartments (endosome, mitochondria, Golgi) get their
+  own band with the same rule: membrane-bound spaces are bounded, lumen vs
+  cytosol is stated, never guessed.
+- A node sits INSIDE the band where the source places it. "Nuclear" text →
+  nucleus band; "cytoplasmic" → cytoplasm band.
+- A transmembrane receptor straddles the membrane band (its `y` on the band,
+  receptor type draws the straddle marks). Never draw a receptor fully inside
+  the cytoplasm or fully extracellular.
+- Transport edges cross band boundaries in the stated direction.
+
+## 5. Layout rules
+
+- Canvas 1600×1000. Main flow reads left → right or top → down; use the
+  workorder's layout hint when given, else top → down.
+- Linear chains: place nodes along the flow; branches fork visibly; a feedback
+  loop returns as a separate curved/offset edge with its own arrowhead, set
+  `feedback: true` on that edge.
+- Do not cross unrelated edges when avoidable; offset parallel edges.
+- Node label fits inside the node: pick width ≈ 28 + 9 × label length (min 110).
+- Maximum ~30–40 nodes per panel; above that, split into panel A/B figures
+  (each its own figure files) and say so in result.json.
+
+## 6. Legend rules
+
+- The legend is generated by the builder from the ACTUAL encoding in the model.
+  Never hand-write legend items: if an encoding changes, the legend changes with
+  it. The only thing to verify is that data_encodings in the model describe
+  what the figure really shows.
+- Every channel used in the figure must have a data_encodings entry
+  (shape, fill, arrow head, line style, node size/width when data-mapped).
+- If node size or edge width encodes DATA (fold change, significance,
+  confidence), the mapping table must be explicit and each node/edge must carry
+  the data value + its source locator in evidence.
+
+## 7. Content that belongs in the figure
+
+Only entities/relations the source states, or that the workorder explicitly
+requires. Standard "background knowledge" nodes (e.g. generic "nucleus",
+"receptor") are allowed only as compartments; adding unmentioned pathway
+members to make the figure "complete" is a scientific error and costs points.
+If the workorder asks for an element the source does not mention, draw it and
+mark it `not_in_source` with an exception.

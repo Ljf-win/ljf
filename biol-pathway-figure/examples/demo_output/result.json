@@ -1,0 +1,241 @@
+{
+ "case_id": "SYN-DEMO-MECHANISM",
+ "status": "complete",
+ "editable_source": {
+  "path": "figure.svg",
+  "format": "svg",
+  "layers": [
+   "compartments",
+   "entities",
+   "relations",
+   "legend",
+   "notes"
+  ],
+  "edit_record": "edit_record.json",
+  "notes": "SYNTHETIC EXAMPLE OUTPUT. Labels are <text>; every element has id + data-evid."
+ },
+ "export_artifact": [
+  {
+   "path": "figure.png",
+   "width_px": 1600,
+   "height_px": 1000,
+   "dpi": 200,
+   "pipeline": "render_mpl",
+   "checks": {
+    "magic": "PNG",
+    "nonblank": true
+   }
+  },
+  {
+   "path": "figure.pdf",
+   "pages": 1,
+   "pipeline": "render_mpl",
+   "checks": {
+    "magic": "%PDF-"
+   }
+  }
+ ],
+ "content_map": {
+  "entities": [
+   {
+    "id": "BMP2",
+    "type": "small_molecule",
+    "label": "BMP2",
+    "locator": "materials/source1.md#p1",
+    "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A",
+    "uncertainty": null
+   },
+   {
+    "id": "BMPR1A",
+    "type": "receptor",
+    "label": "BMPR1A",
+    "locator": "materials/source1.md#p1",
+    "quote": "the transmembrane type I receptor BMPR1A in the plasma membrane",
+    "uncertainty": null
+   },
+   {
+    "id": "SMAD158",
+    "type": "protein",
+    "label": "SMAD1/5/8",
+    "locator": "materials/source1.md#p1",
+    "quote": "phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8",
+    "uncertainty": null
+   },
+   {
+    "id": "SMAD4",
+    "type": "protein",
+    "label": "SMAD4",
+    "locator": "materials/source1.md#p2",
+    "quote": "binds SMAD4 to form the transcription complex",
+    "uncertainty": null
+   },
+   {
+    "id": "SMAD158-SMAD4",
+    "type": "complex",
+    "label": "SMAD1/5/8-SMAD4",
+    "locator": "materials/source1.md#p2",
+    "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4",
+    "uncertainty": null
+   },
+   {
+    "id": "ID1",
+    "type": "gene",
+    "label": "ID1",
+    "locator": "materials/source1.md#p2",
+    "quote": "activates transcription of the target gene ID1",
+    "uncertainty": null
+   },
+   {
+    "id": "SMAD7",
+    "type": "protein",
+    "label": "SMAD7",
+    "locator": "materials/source1.md#p3",
+    "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation",
+    "uncertainty": null
+   }
+  ],
+  "relations": [
+   {
+    "id": "R1",
+    "source": "BMP2",
+    "target": "BMPR1A",
+    "semantics": "bind",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p1",
+    "quote": "Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A"
+   },
+   {
+    "id": "R2",
+    "source": "BMPR1A",
+    "target": "SMAD158",
+    "semantics": "phosphorylate",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p1",
+    "quote": "BMPR1A phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8"
+   },
+   {
+    "id": "R3",
+    "source": "SMAD158",
+    "target": "SMAD158-SMAD4",
+    "semantics": "transport",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p1",
+    "quote": "Phosphorylated SMAD1/5/8 dissociates from the receptor and translocates to the nucleus"
+   },
+   {
+    "id": "R4",
+    "source": "SMAD4",
+    "target": "SMAD158-SMAD4",
+    "semantics": "bind",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p2",
+    "quote": "binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4"
+   },
+   {
+    "id": "R5",
+    "source": "SMAD158-SMAD4",
+    "target": "ID1",
+    "semantics": "activate",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p2",
+    "quote": "The SMAD1/5/8-SMAD4 complex activates transcription of the target gene ID1"
+   },
+   {
+    "id": "R6",
+    "source": "SMAD7",
+    "target": "BMPR1A",
+    "semantics": "inhibit",
+    "evidence_strength": "direct",
+    "locator": "materials/source1.md#p3",
+    "quote": "SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation, forming a negative feedback loop"
+   }
+  ],
+  "compartments": [
+   {
+    "id": "comp-ec",
+    "name": "Extracellular"
+   },
+   {
+    "id": "comp-pm",
+    "name": "Plasma membrane"
+   },
+   {
+    "id": "comp-cy",
+    "name": "Cytoplasm"
+   },
+   {
+    "id": "comp-nu",
+    "name": "Nucleus"
+   }
+  ],
+  "data_encodings": [
+   {
+    "channel": "shape",
+    "rule": "entity type",
+    "mapping": {
+     "gene": "ellipse (italic)",
+     "protein": "rounded rectangle",
+     "complex": "hexagon",
+     "small_molecule": "circle",
+     "receptor": "rounded rect straddling membrane"
+    }
+   },
+   {
+    "channel": "arrow_head",
+    "rule": "interaction semantics",
+    "mapping": {
+     "activate": "closed triangle",
+     "inhibit": "bar",
+     "phosphorylate": "circle + P",
+     "bind": "no head",
+     "transport": "open triangle"
+    }
+   }
+  ],
+  "legend": [
+   {
+    "id": "L1",
+    "title": "Entity types",
+    "kind": "entity_type"
+   },
+   {
+    "id": "L2",
+    "title": "Interaction semantics",
+    "kind": "relation_type"
+   }
+  ],
+  "sources": [
+   {
+    "path": "materials/source1.md",
+    "note": "synthetic demo material"
+   }
+  ]
+ },
+ "compliance_checks": [
+  {
+   "id": "CC-result",
+   "check": "result_json_contract_fields",
+   "status": "pass",
+   "detail": "7/7 fields present"
+  },
+  {
+   "id": "CC-svg-layers",
+   "check": "required_layers_present",
+   "status": "pass",
+   "detail": "5 layers present"
+  },
+  {
+   "id": "CC-svg-evid",
+   "check": "svg_elements_carry_evidence",
+   "status": "pass",
+   "detail": "7/7 node groups carry data-evid"
+  },
+  {
+   "id": "CC-png-blank",
+   "check": "png_not_blank",
+   "status": "pass",
+   "detail": "pixel std 34.5"
+  }
+ ],
+ "exceptions": []
+}

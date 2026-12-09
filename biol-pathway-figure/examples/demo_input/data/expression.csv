@@ -1,0 +1,4 @@
+condition,id1_fold_change,error
+untreated,1.0,0.2
+bmp2_24h,4.2,0.6
+bmp2_24h_smad7kd,8.1,0.9

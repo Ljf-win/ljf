@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title>BMP2 / SMAD signaling pathway (SYNTHETIC DEMO — not a formal case)</title>
+<desc>Layered editable figure. Every element carries an id and data-evid (source locator | verbatim quote). Regenerate with scripts/build_svg.py.</desc>
+<metadata id="provenance">model_sha256=;schema=figure-model/v1;generated_by=build_svg.py</metadata>
+<defs>
+<marker id="arrow-activate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1B9E77"/></marker>
+<marker id="arrow-inhibit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="strokeWidth"><line x1="1" y1="1" x2="1" y2="9" stroke="#D95F02" stroke-width="3"/></marker>
+<marker id="arrow-modify" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><circle cx="5" cy="5" r="4.5" fill="#7570B3"/></marker>
+<marker id="arrow-transport" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="#1F78B4" stroke-width="2"/></marker>
+<marker id="arrow-convert" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 5 0 L 10 5 L 5 10 L 0 5 z" fill="#7F7F7F"/></marker>
+<marker id="arrow-unknown" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="#555555" stroke-width="2" stroke-dasharray="2,2"/></marker>
+</defs>
+<g id="layer-compartments">
+<g id="comp-comp-ec" class="compartment" data-compartment="comp-ec"><rect x="0.0" y="40.0" width="1600.0" height="170.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="60.0" class="compartment-label" font-size="14" fill="#444444">Extracellular</text></g>
+<g id="comp-comp-pm" class="compartment" data-compartment="comp-pm"><rect x="0.0" y="210.0" width="1600.0" height="60.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="230.0" class="compartment-label" font-size="14" fill="#444444">Plasma membrane</text></g>
+<g id="comp-comp-cy" class="compartment" data-compartment="comp-cy"><rect x="0.0" y="270.0" width="1600.0" height="370.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="290.0" class="compartment-label" font-size="14" fill="#444444">Cytoplasm</text></g>
+<g id="comp-comp-nu" class="compartment" data-compartment="comp-nu"><rect x="0.0" y="640.0" width="1600.0" height="310.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="660.0" class="compartment-label" font-size="14" fill="#444444">Nucleus</text></g>
+</g>
+<g id="layer-entities">
+<g id="node-BMP2" class="entity entity-small_molecule" data-entity="BMP2" transform="translate(420.0 130.0)" data-evid="materials/source1.md#p1|Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A"><g class="shape" fill="#009E73" stroke="#000000" stroke-width="1.6"><rect x="-55.0" y="-28.0" width="110.0" height="56.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">BMP2</text></g>
+<g id="node-BMPR1A" class="entity entity-receptor" data-entity="BMPR1A" transform="translate(420.0 240.0)" data-evid="materials/source1.md#p1|the transmembrane type I receptor BMPR1A in the plasma membrane"><g class="shape" fill="#56B4E9" stroke="#000000" stroke-width="1.6"><rect x="-75.0" y="-28.0" width="150.0" height="56.0" rx="12.0"/><line x1="0" y1="-38.0" x2="0" y2="38.0" stroke="#000" stroke-width="2"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">BMPR1A</text></g>
+<g id="node-SMAD158" class="entity entity-protein" data-entity="SMAD158" transform="translate(420.0 390.0)" data-evid="materials/source1.md#p1|phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8"><g class="shape" fill="#56B4E9" stroke="#000000" stroke-width="1.6"><rect x="-85.0" y="-28.0" width="170.0" height="56.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">SMAD1/5/8</text></g>
+<g id="node-SMAD4" class="entity entity-protein" data-entity="SMAD4" transform="translate(760.0 560.0)" data-evid="materials/source1.md#p2|binds SMAD4 to form the transcription complex"><g class="shape" fill="#56B4E9" stroke="#000000" stroke-width="1.6"><rect x="-75.0" y="-28.0" width="150.0" height="56.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">SMAD4</text></g>
+<g id="node-SMAD158-SMAD4" class="entity entity-complex" data-entity="SMAD158-SMAD4" transform="translate(760.0 700.0)" data-evid="materials/source1.md#p2|binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4"><g class="shape" fill="#CC79A7" stroke="#000000" stroke-width="1.6"><rect x="-115.0" y="-30.0" width="230.0" height="60.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">SMAD1/5/8-SMAD4</text></g>
+<g id="node-ID1" class="entity entity-gene" data-entity="ID1" transform="translate(1080.0 780.0)" data-evid="materials/source1.md#p2|activates transcription of the target gene ID1"><g class="shape" fill="#E69F00" stroke="#000000" stroke-width="1.6"><rect x="-55.0" y="-28.0" width="110.0" height="56.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif" font-style="italic">ID1</text></g>
+<g id="node-SMAD7" class="entity entity-protein" data-entity="SMAD7" transform="translate(200.0 460.0)" data-evid="materials/source1.md#p3|SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation"><g class="shape" fill="#56B4E9" stroke="#000000" stroke-width="1.6"><rect x="-75.0" y="-28.0" width="150.0" height="56.0" rx="8"/></g><text class="label" text-anchor="middle" dominant-baseline="middle" font-size="16" font-family="DejaVu Sans, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">SMAD7</text></g>
+</g>
+<g id="layer-relations">
+<g id="edge-R1" class="relation bind" data-source="BMP2" data-target="BMPR1A" data-evid="materials/source1.md#p1|Extracellular BMP2 ligand binds the transmembrane type I receptor BMPR1A"><path d="M 420.0 191.0 L 420.0 159.0" fill="none" stroke="#666666" stroke-width="2.2" stroke-dasharray="none"/>
+</g>
+<g id="edge-R2" class="relation phosphorylate" data-source="BMPR1A" data-target="SMAD158" data-evid="materials/source1.md#p1|BMPR1A phosphorylates the cytoplasmic transducer proteins SMAD1, SMAD5 and SMAD8"><path d="M 420.0 321.0 L 420.0 299.0" fill="none" stroke="#7570B3" stroke-width="2.2" stroke-dasharray="none" marker-end="url(#arrow-modify)"/>
+<text id="edge-R2-label" class="edge-label" x="420.0" y="302.0" text-anchor="middle" font-size="13" fill="#333333" font-style="italic">P</text>
+</g>
+<g id="edge-R3" class="relation transport" data-source="SMAD158" data-target="SMAD158-SMAD4" data-evid="materials/source1.md#p1|Phosphorylated SMAD1/5/8 dissociates from the receptor and translocates to the nucleus"><path d="M 487.2 451.3 L 670.6 618.5" fill="none" stroke="#1F78B4" stroke-width="2.2" stroke-dasharray="none" marker-end="url(#arrow-transport)"/>
+</g>
+<g id="edge-R4" class="relation bind" data-source="SMAD4" data-target="SMAD158-SMAD4" data-evid="materials/source1.md#p2|binds SMAD4 to form the transcription complex SMAD1/5/8-SMAD4"><path d="M 760.0 641.0 L 760.0 579.0" fill="none" stroke="#666666" stroke-width="2.2" stroke-dasharray="none"/>
+</g>
+<g id="edge-R5" class="relation activate" data-source="SMAD158-SMAD4" data-target="ID1" data-evid="materials/source1.md#p2|The SMAD1/5/8-SMAD4 complex activates transcription of the target gene ID1"><path d="M 877.4 729.3 L 1020.8 765.2" fill="none" stroke="#1B9E77" stroke-width="2.2" stroke-dasharray="none" marker-end="url(#arrow-activate)"/>
+</g>
+<g id="edge-R6" class="relation inhibit" data-source="SMAD7" data-target="BMPR1A" data-evid="materials/source1.md#p3|SMAD7 inhibits BMPR1A-mediated SMAD1/5/8 phosphorylation, forming a negative feedback loop"><path d="M 257.3 402.7 L 362.7 297.3" fill="none" stroke="#D95F02" stroke-width="2.2" stroke-dasharray="none" marker-end="url(#arrow-inhibit)"/>
+</g>
+</g>
+<g id="layer-legend">
+<rect x="12" y="762" width="420" height="170" rx="8" fill="#FFFFFF" fill-opacity="0.92" stroke="#999999" stroke-width="1"/>
+<text x="22" y="780" font-size="15" font-weight="bold" fill="#222222">Legend</text>
+<g id="legend-small_molecule" class="legend-item"><g transform="translate(34 792)" fill="#009E73" stroke="#000" stroke-width="1"><circle cx="0" cy="0" r="15.0"/></g><text x="56" y="796" font-size="13" fill="#222222">small molecule</text></g>
+<g id="legend-receptor" class="legend-item"><g transform="translate(34 818)" fill="#56B4E9" stroke="#000" stroke-width="1"><rect x="-15.0" y="-9.0" width="30.0" height="18.0" rx="9.0"/><line x1="0" y1="-19.0" x2="0" y2="19.0" stroke="#000" stroke-width="2"/></g><text x="56" y="822" font-size="13" fill="#222222">receptor</text></g>
+<g id="legend-protein" class="legend-item"><g transform="translate(34 844)" fill="#56B4E9" stroke="#000" stroke-width="1"><rect x="-15.0" y="-9.0" width="30.0" height="18.0" rx="9.0"/></g><text x="56" y="848" font-size="13" fill="#222222">protein</text></g>
+<g id="legend-complex" class="legend-item"><g transform="translate(34 870)" fill="#CC79A7" stroke="#000" stroke-width="1"><path d="13.0,4.5 0.0,9.0 -13.0,4.5 -13.0,-4.5 -0.0,-9.0 13.0,-4.5"/></g><text x="56" y="874" font-size="13" fill="#222222">complex</text></g>
+<g id="legend-gene" class="legend-item"><g transform="translate(34 896)" fill="#E69F00" stroke="#000" stroke-width="1"><ellipse cx="0" cy="0" rx="15.0" ry="9.0"/></g><text x="56" y="900" font-size="13" fill="#222222">gene</text></g>
+<g id="legend-rel-bind" class="legend-item"><line x1="242" y1="792" x2="270" y2="792" stroke="#666666" stroke-width="2.2"/><text x="280" y="796" font-size="13" fill="#222222">binds</text></g>
+<g id="legend-rel-phosphorylate" class="legend-item"><line x1="242" y1="818" x2="270" y2="818" stroke="#7570B3" stroke-width="2.2" marker-end="url(#arrow-modify)"/><text x="280" y="822" font-size="13" fill="#222222">P</text></g>
+<g id="legend-rel-transport" class="legend-item"><line x1="242" y1="844" x2="270" y2="844" stroke="#1F78B4" stroke-width="2.2" marker-end="url(#arrow-transport)"/><text x="280" y="848" font-size="13" fill="#222222">translocates</text></g>
+<g id="legend-rel-activate" class="legend-item"><line x1="242" y1="870" x2="270" y2="870" stroke="#1B9E77" stroke-width="2.2" marker-end="url(#arrow-activate)"/><text x="280" y="874" font-size="13" fill="#222222">activates</text></g>
+<g id="legend-rel-inhibit" class="legend-item"><line x1="242" y1="896" x2="270" y2="896" stroke="#D95F02" stroke-width="2.2" marker-end="url(#arrow-inhibit)"/><text x="280" y="900" font-size="13" fill="#222222">inhibits</text></g>
+</g>
+<g id="layer-notes">
+<text id="note-source" x="10" y="990" font-size="11" fill="#777777">Self-test example. Every locator points into examples/demo_input/materials/source1.md.</text>
+</g>
+</svg>

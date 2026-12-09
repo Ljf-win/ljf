@@ -1,0 +1,8 @@
+{
+  "case_id": "SYN-DEMO-MECHANISM",
+  "kind": "synthetic-selftest-example",
+  "output_contract": ["case_id", "status", "editable_source", "export_artifact",
+                      "content_map", "compliance_checks", "exceptions"],
+  "task_type": "mechanism_figure",
+  "note": "SELF-TEST DEMO ONLY. This is a synthetic example bundled with the Skill, not an organizer case."
+}
