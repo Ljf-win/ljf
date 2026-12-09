@@ -1,0 +1,175 @@
+{
+  "schema_version": "audience-evidence-deck/v1",
+  "case_id": "SYNTHETIC-MINIMAL-NOT-A-BENCHMARK-CASE",
+  "mode": "generate",
+  "template": "TEMPLATE_REQUIRED.pptx",
+  "constraints": {
+    "audience": "方法评审者（合成设定）",
+    "goal": "判断比较条件是否清楚以及结论能否推广",
+    "slide_count": 3,
+    "session_seconds": 240,
+    "main_talk_seconds": 180,
+    "qa_seconds": 60,
+    "buffer_seconds": 0,
+    "backup_counted_in_slide_cap": true
+  },
+  "constraint_provenance": {
+    "audience": {"value": "方法评审者（合成设定）", "locator": "examples/minimal/plan.json constraints.audience", "status": "given_synthetic"},
+    "goal": {"value": "检查比较条件与结论边界", "locator": "examples/minimal/plan.json constraints.goal", "status": "given_synthetic"},
+    "duration": {"value": "180 秒主讲 + 60 秒问答", "locator": "examples/minimal/plan.json constraints", "status": "given_synthetic"},
+    "slide_count": {"value": 3, "locator": "examples/minimal/plan.json constraints.slide_count", "status": "given_synthetic"},
+    "template": {"value": "调用时通过 --template 提供", "locator": "minimal invocation in USAGE.md", "status": "given_at_invocation"},
+    "starting_deck": {"value": null, "locator": "generate mode does not use a starting deck", "status": "not_applicable"}
+  },
+  "sources": [
+    {
+      "source_id": "SYN",
+      "path": "source.md",
+      "sha256": "aa18f7897399d47114b3de448551e4a9be033caf4c1d8cabfd9bbc63c482a73d",
+      "role": "synthetic source, not a scientific finding"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "E01",
+      "source_id": "SYN",
+      "locator": "表 1 及其文字记录",
+      "quote": "在合成工作负载 W1 上，策略 B 的中位等待时间为 8 s，策略 A 为 12 s。",
+      "short_citation": "合成材料表 1",
+      "strength": "direct",
+      "key_numbers": [
+        {"display": "8 s", "value": 8, "unit": "s", "conditions": "策略 B；W1；中位等待时间", "locator": "表 1"},
+        {"display": "12 s", "value": 12, "unit": "s", "conditions": "策略 A；W1；中位等待时间", "locator": "表 1"}
+      ]
+    },
+    {
+      "evidence_id": "E02",
+      "source_id": "SYN",
+      "locator": "方法，第 1–2 句",
+      "quote": "两种策略使用相同的合成请求序列和缓存容量。工作负载 W1 包含 100 次合成请求，缓存容量固定为 16 个条目。",
+      "short_citation": "合成材料“方法”",
+      "strength": "direct",
+      "key_numbers": []
+    },
+    {
+      "evidence_id": "E03",
+      "source_id": "SYN",
+      "locator": "限制，全节",
+      "quote": "研究尚未测量真实生产负载，也未报告置信区间。因此，现有结果支持策略 B 在 W1 设置下降低等待时间，但不支持推广到真实生产负载。",
+      "short_citation": "合成材料“限制”",
+      "strength": "supported",
+      "key_numbers": []
+    }
+  ],
+  "slides": [
+    {
+      "slide_id": "S01",
+      "title": "合成示例：缓存策略比较",
+      "title_claim_id": "C-T01",
+      "delivery": "main",
+      "story_role": "context",
+      "planned_seconds": 20,
+      "take_home_claim_id": "C00",
+      "claims": [
+        {"claim_id": "C-T01", "text": "合成示例：缓存策略比较", "kind": "topic", "strength": "not_applicable", "scope": "中性示例标题，不含科学论断", "evidence_ids": []},
+        {"claim_id": "C00", "text": "本页仅标识一个用于演示接口的合成汇报。", "kind": "administrative", "strength": "not_applicable", "scope": "合成示例，不是研究发现", "evidence_ids": []}
+      ],
+      "body": [],
+      "notes": {
+        "script": "接下来用三分钟说明一个完全合成的比较示例，重点是如何核对比较条件与结论边界；这些数字不构成任何真实研究结论。",
+        "transition": "先看两种策略是否在相同条件下比较。",
+        "pointing_seconds": 0
+      }
+    },
+    {
+      "slide_id": "S02",
+      "title": "相同合成条件下，策略 B 的等待时间更短",
+      "title_claim_id": "C-T02",
+      "delivery": "main",
+      "story_role": "result",
+      "planned_seconds": 80,
+      "take_home_claim_id": "C01",
+      "claims": [
+        {"claim_id": "C-T02", "text": "相同合成条件下，策略 B 的等待时间更短", "kind": "observation", "strength": "direct", "scope": "仅 W1 相同合成条件下的中位等待时间比较", "evidence_ids": ["E01", "E02"]},
+        {"claim_id": "C01", "text": "在合成工作负载 W1 上，策略 B 的中位等待时间为 8 s，策略 A 为 12 s。", "kind": "observation", "strength": "direct", "scope": "仅 W1；中位数；单次合成运行", "evidence_ids": ["E01"]},
+        {"claim_id": "C02", "text": "两种策略使用相同的合成请求序列和缓存容量。", "kind": "method", "strength": "direct", "scope": "本合成比较的控制条件", "evidence_ids": ["E02"]}
+      ],
+      "body": [
+        {"text": "两种策略使用相同的合成请求序列和缓存容量。", "claim_id": "C02"}
+      ],
+      "notes": {
+        "script": "这一页先核对比较条件，再读表中的两个中位数。两种策略接收同一合成请求序列，并使用相同缓存容量。表一记录策略 A 为十二秒、策略 B 为八秒，因此可以直接陈述 W1 下的大小关系，但不能据此推断统计显著性。",
+        "transition": "数值差异明确之后，还需要限定它能回答什么。",
+        "pointing_seconds": 6,
+        "delivery_cue": "先指比较条件，再指表 1 两行数值。"
+      }
+    },
+    {
+      "slide_id": "S03",
+      "title": "结论限于 W1，真实负载与统计不确定性仍待检验",
+      "title_claim_id": "C-T03",
+      "delivery": "main",
+      "story_role": "limitation",
+      "planned_seconds": 80,
+      "take_home_claim_id": "C03",
+      "claims": [
+        {"claim_id": "C-T03", "text": "结论限于 W1，真实负载与统计不确定性仍待检验", "kind": "author_conclusion", "strength": "supported", "scope": "W1 合成设置；真实负载与置信区间均缺失", "evidence_ids": ["E01", "E03"]},
+        {"claim_id": "C03", "text": "现有结果支持策略 B 在 W1 设置下降低等待时间，但不支持推广到真实生产负载。", "kind": "author_conclusion", "strength": "supported", "scope": "W1 合成设置；不外推生产环境", "evidence_ids": ["E01", "E03"]},
+        {"claim_id": "C04", "text": "研究尚未测量真实生产负载，也未报告置信区间。", "kind": "limitation", "strength": "direct", "scope": "源材料明确报告的两项缺口", "evidence_ids": ["E03"]}
+      ],
+      "body": [
+        {"text": "研究尚未测量真实生产负载，也未报告置信区间。", "claim_id": "C04"}
+      ],
+      "notes": {
+        "script": "最后把结论强度收回到材料实际支持的范围。八秒与十二秒只描述 W1 的中位等待时间。材料没有真实生产负载测量，也没有置信区间，所以答辩时应把推广问题和不确定性问题列为后续检验，而不是补一个材料中不存在的显著性结论。",
+        "transition": "结束后优先回答比较条件、推广边界与不确定性三类问题。",
+        "pointing_seconds": 4
+      }
+    }
+  ],
+  "coverage": [
+    {"component_id": "SYN-QUESTION", "source_id": "SYN", "locator": "研究问题，全节", "kind": "section", "status": "used", "evidence_ids": ["E01"]},
+    {"component_id": "SYN-METHOD", "source_id": "SYN", "locator": "方法，全节", "kind": "section", "status": "used", "evidence_ids": ["E02"]},
+    {"component_id": "SYN-TABLE1", "source_id": "SYN", "locator": "表 1", "kind": "table", "status": "used", "evidence_ids": ["E01"]},
+    {"component_id": "SYN-LIMIT", "source_id": "SYN", "locator": "限制，全节", "kind": "section", "status": "used", "evidence_ids": ["E03"]}
+  ],
+  "narrative_candidates": [
+    {"candidate_id": "N1", "sequence": ["研究问题", "控制条件", "结果", "限制"], "tradeoff": "方法评审者容易核对公平性，但背景信息较少。"},
+    {"candidate_id": "N2", "sequence": ["结果", "研究问题", "方法", "限制"], "tradeoff": "结论先行更快，但评审者需要先补比较条件。"}
+  ],
+  "selected_narrative": "N1",
+  "selection_reason": "合成听众设定为方法评审者，先交代控制条件可避免把数值差异误解为无条件优势；180 秒足以保留限制页。",
+  "selection_decisions": [
+    {"decision": "不设置备用页", "reason": "三页上限包含所有页面；问答引用 S02 或 S03。", "constraint": "backup_counted_in_slide_cap=true"}
+  ],
+  "qa": [
+    {
+      "qa_id": "Q01",
+      "question": "两种策略的请求序列和缓存容量是否一致？",
+      "category": "control",
+      "answer": "一致。方法节明确说明二者使用相同的合成请求序列和缓存容量。",
+      "answerability": "answerable",
+      "evidence_ids": ["E02"],
+      "destination_slide_id": "S02"
+    },
+    {
+      "qa_id": "Q02",
+      "question": "策略 B 能否推广到真实生产负载？",
+      "category": "limitation",
+      "answer": "不能据此推广；材料明确说明尚未测量真实生产负载。",
+      "answerability": "answerable",
+      "evidence_ids": ["E03"],
+      "destination_slide_id": "S03"
+    },
+    {
+      "qa_id": "Q03",
+      "question": "8 s 与 12 s 的差异是否具有统计显著性？",
+      "category": "data",
+      "answer": "材料未报告置信区间或显著性检验，只能保留两个中位数的描述性比较。",
+      "answerability": "partially_answerable",
+      "evidence_ids": ["E01", "E03"],
+      "destination_slide_id": "S03"
+    }
+  ],
+  "uncertainties": ["这是合成接口示例；数字、材料与输出均不得被引用为正式案例或真实科研结果。"]
+}
