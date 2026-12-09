@@ -718,6 +718,80 @@ def notes_slide_xml(text):
 </p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>'''
 
 
+def _nums(rect):
+    return tuple((float(v) for v in rect))
+
+
+def _base_slice(plan):
+    import copy
+    base = copy.deepcopy(plan)
+    base["panels"] = []
+    base["entities"] = []
+    base["relations"] = []
+    base["texts"] = []
+    base["charts"] = []
+    base["legend"] = copy.deepcopy(plan.get("legend", []))
+    base["uncertainty"] = copy.deepcopy(plan.get("uncertainty", []))
+    base["narrative"] = copy.deepcopy(plan.get("narrative", {}))
+    return base
+
+
+def _slice_panel(plan, panel):
+    px, py, pw, ph = _nums(panel["rect"])
+    W, H = _nums(plan["meta"]["canvas_px"])
+    scale = min((W - 120.0) / pw, (H - 120.0) / ph)
+    off_x = (W - pw * scale) / 2 - px * scale
+    off_y = (H - ph * scale) / 2 - py * scale
+    def tpt(point):
+        return [round(float(point[0]) * scale + off_x, 2), round(float(point[1]) * scale + off_y, 2)]
+    def trect(rect):
+        x, y, w, h = _nums(rect)
+        return [round(x * scale + off_x, 2), round(y * scale + off_y, 2), round(w * scale, 2), round(h * scale, 2)]
+    base = _base_slice(plan)
+    base["panels"] = [dict(panel, rect=trect(panel["rect"]))]
+    base["entities"] = [dict(e, rect=trect(e["rect"])) for e in plan.get("entities", [])
+                        if e.get("panel") == panel["id"] and "rect" in e]
+    member_ids = {e["id"] for e in base["entities"]}
+    base["relations"] = [dict(r, waypoints=[tpt(q) for q in r["waypoints"]]) for r in plan.get("relations", [])
+                         if r.get("from") in member_ids and r.get("to") in member_ids and r.get("waypoints")]
+    for t in plan.get("texts", []):
+        x, y = (float(v) for v in t["xy"])
+        if px <= x <= px + pw and py <= y <= py + ph:
+            base["texts"].append(dict(t, xy=tpt(t["xy"])))
+    for c in plan.get("charts", []):
+        cx, cy, cw, ch = _nums(c["rect"])
+        if px <= cx + cw / 2 <= px + pw and py <= cy + ch / 2 <= py + ph:
+            base["charts"].append(dict(c, rect=trect(c["rect"])))
+    return base
+
+
+def _slice_chart(plan, chart):
+    cx, cy, cw, ch = _nums(chart["rect"])
+    W, H = _nums(plan["meta"]["canvas_px"])
+    scale = min((W - 160.0) / cw, (H - 160.0) / ch)
+    off_x = (W - cw * scale) / 2 - cx * scale
+    off_y = (H - ch * scale) / 2 - cy * scale
+    def trect(rect):
+        x, y, w, h = _nums(rect)
+        return [round(x * scale + off_x, 2), round(y * scale + off_y, 2), round(w * scale, 2), round(h * scale, 2)]
+    base = _base_slice(plan)
+    base["charts"] = [dict(chart, rect=trect(chart["rect"]))]
+    return base
+
+
+def build_decks(plan, mode):
+    """Return [(label, slice_plan)] for the PPTX deck."""
+    if mode == "single":
+        return [("overview", plan)]
+    decks = [("overview", plan)]
+    stage_order = {"question": 0, "method": 1, "results": 2, "conclusion": 3}
+    for panel in sorted(plan.get("panels", []), key=lambda q: (stage_order.get(q.get("stage"), 4), q.get("id", ""))):
+        decks.append((f"{panel.get('stage', 'other')}:{panel.get('id', 'panel')}", _slice_panel(plan, panel)))
+    for chart in plan.get("charts", []):
+        decks.append((f"chart:{chart.get('id', 'chart')}", _slice_chart(plan, chart)))
+    return decks
+
+
 def master_xml():
     root = group_root()
     tx = '''<p:txStyles><p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3200" b="1"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="Arial"/><a:ea typeface="Noto Sans CJK SC"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"><a:latin typeface="Arial"/><a:ea typeface="Noto Sans CJK SC"/></a:defRPr></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"><a:latin typeface="Arial"/><a:ea typeface="Noto Sans CJK SC"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles>'''
@@ -728,32 +802,43 @@ def notes_master_xml():
     return XML_HEAD + f'''<p:notesMaster xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}"><p:cSld><p:spTree>{group_root()}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:notesStyle><a:lvl1pPr><a:defRPr sz="1200"><a:latin typeface="Arial"/><a:ea typeface="Noto Sans CJK SC"/></a:defRPr></a:lvl1pPr></p:notesStyle></p:notesMaster>'''
 
 
-def package(plan, deck, notes):
-    title = clean_text(deck.meta.get("title", "Harbor graphical abstract"), "meta.title")
-    case_id = clean_text(deck.meta.get("case_id", ""), "meta.case_id")
-    slide = slide_xml(deck)
+def package_multi(plan, deck_items):
+    """deck_items: list of (label, deck, notes_text)."""
+    title = clean_text(plan.get("meta", {}).get("title", "Harbor graphical abstract"), "meta.title")
+    case_id = clean_text(plan.get("meta", {}).get("case_id", ""), "meta.case_id")
+    n = len(deck_items)
+    if n < 1:
+        raise PlanError("deck has no slides")
     files = {}
-    files["[Content_Types].xml"] = XML_HEAD + '''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/><Override PartName="/ppt/notesSlides/notesSlide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/><Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/><Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>'''
-    files["_rels/.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>'''
-    files["ppt/presentation.xml"] = XML_HEAD + f'''<p:presentation xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}" saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst><p:sldSz cx="{EMU_W}" cy="{deck.slide_h}" type="custom"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle></p:presentation>'''
-    files["ppt/_rels/presentation.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/><Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>'''
-    files["ppt/slides/slide1.xml"] = slide
-    files["ppt/slides/_rels/slide1.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>'''
+    slide_overrides = "".join(
+        f'<Override PartName="/ppt/slides/slide{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+        f'<Override PartName="/ppt/notesSlides/notesSlide{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>'
+        for i in range(1, n + 1))
+    files["[Content_Types].xml"] = XML_HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' + slide_overrides + '<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/><Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/><Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>'
+    files["_rels/.rels"] = XML_HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>'
+    sld_ids = "".join(f'<p:sldId id="{256 + i}" r:id="rId{3 + i}"/>' for i in range(n))
+    files["ppt/presentation.xml"] = XML_HEAD + f'<p:presentation xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}" saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst><p:sldIdLst>{sld_ids}</p:sldIdLst><p:sldSz cx="{EMU_W}" cy="{deck_items[0][1].slide_h}" type="custom"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle></p:presentation>'
+    slide_rels = "".join(f'<Relationship Id="rId{3 + i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{i + 1}.xml"/>' for i in range(n))
+    files["ppt/_rels/presentation.xml.rels"] = XML_HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>{slide_rels}<Relationship Id="rId{3 + n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/><Relationship Id="rId{4 + n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/><Relationship Id="rId{5 + n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/><Relationship Id="rId{6 + n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>'
+    titles = "".join(f"<vt:lpstr>{escape(title)}</vt:lpstr>" for _ in range(n))
+    for i, (label, deck, notes) in enumerate(deck_items, 1):
+        files[f"ppt/slides/slide{i}.xml"] = slide_xml(deck)
+        files[f"ppt/slides/_rels/slide{i}.xml.rels"] = XML_HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide{i}.xml"/></Relationships>'
+        files[f"ppt/notesSlides/notesSlide{i}.xml"] = notes_slide_xml(notes)
+        files[f"ppt/notesSlides/_rels/notesSlide{i}.xml.rels"] = XML_HEAD + f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide{i}.xml"/></Relationships>'
     files["ppt/slideMasters/slideMaster1.xml"] = master_xml()
-    files["ppt/slideMasters/_rels/slideMaster1.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>'''
-    files["ppt/slideLayouts/slideLayout1.xml"] = XML_HEAD + f'''<p:sldLayout xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}" type="blank" preserve="1"><p:cSld name="Blank"><p:spTree>{group_root()}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>'''
-    files["ppt/slideLayouts/_rels/slideLayout1.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>'''
+    files["ppt/slideMasters/_rels/slideMaster1.xml.rels"] = XML_HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>'
+    files["ppt/slideLayouts/slideLayout1.xml"] = XML_HEAD + f'<p:sldLayout xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}" type="blank" preserve="1"><p:cSld name="Blank"><p:spTree>{group_root()}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>'
+    files["ppt/slideLayouts/_rels/slideLayout1.xml.rels"] = XML_HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>'
     files["ppt/notesMasters/notesMaster1.xml"] = notes_master_xml()
-    files["ppt/notesMasters/_rels/notesMaster1.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme2.xml"/></Relationships>'''
-    files["ppt/notesSlides/notesSlide1.xml"] = notes_slide_xml(notes)
-    files["ppt/notesSlides/_rels/notesSlide1.xml.rels"] = XML_HEAD + '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide1.xml"/></Relationships>'''
+    files["ppt/notesMasters/_rels/notesMaster1.xml.rels"] = XML_HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme2.xml"/></Relationships>'
     files["ppt/theme/theme1.xml"] = theme_xml()
     files["ppt/theme/theme2.xml"] = theme_xml("Harbor Notes")
     files["ppt/presProps.xml"] = XML_HEAD + f'<p:presentationPr xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}"/>'
     files["ppt/viewProps.xml"] = XML_HEAD + f'<p:viewPr xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}" lastView="sldView"/>'
     files["ppt/tableStyles.xml"] = XML_HEAD + f'<a:tblStyleLst xmlns:a="{NS_A}" def="{{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}}"/>'
-    files["docProps/core.xml"] = XML_HEAD + f'''<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{escape(title)}</dc:title><dc:subject>Harbor graphical abstract</dc:subject><dc:creator>Harbor</dc:creator><cp:keywords>{escape(case_id)}</cp:keywords><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">{CORE_DATE}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">{CORE_DATE}</dcterms:modified></cp:coreProperties>'''
-    files["docProps/app.xml"] = XML_HEAD + f'''<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Microsoft Office PowerPoint</Application><PresentationFormat>Custom</PresentationFormat><Slides>1</Slides><Notes>1</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size="2" baseType="variant"><vt:variant><vt:lpstr>Slides</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size="1" baseType="lpstr"><vt:lpstr>{escape(title)}</vt:lpstr></vt:vector></TitlesOfParts><Company></Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0000</AppVersion></Properties>'''
+    files["docProps/core.xml"] = XML_HEAD + f'<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{escape(title)}</dc:title><dc:subject>Harbor graphical abstract</dc:subject><dc:creator>Harbor</dc:creator><cp:keywords>{escape(case_id)}</cp:keywords><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">{CORE_DATE}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">{CORE_DATE}</dcterms:modified></cp:coreProperties>'
+    files["docProps/app.xml"] = XML_HEAD + f'<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Microsoft Office PowerPoint</Application><PresentationFormat>Custom</PresentationFormat><Slides>{n}</Slides><Notes>{n}</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size="2" baseType="variant"><vt:variant><vt:lpstr>Slides</vt:lpstr></vt:variant><vt:variant><vt:i4>{n}</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size="{n}" baseType="lpstr">{titles}</vt:vector></TitlesOfParts><Company></Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0000</AppVersion></Properties>'
     return {name: data.encode("utf-8") for name, data in files.items()}
 
 
@@ -775,9 +860,7 @@ REQUIRED = {
     "ppt/viewProps.xml", "ppt/tableStyles.xml", "ppt/theme/theme1.xml", "ppt/theme/theme2.xml",
     "ppt/slideMasters/slideMaster1.xml", "ppt/slideMasters/_rels/slideMaster1.xml.rels",
     "ppt/slideLayouts/slideLayout1.xml", "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
-    "ppt/slides/slide1.xml", "ppt/slides/_rels/slide1.xml.rels",
     "ppt/notesMasters/notesMaster1.xml", "ppt/notesMasters/_rels/notesMaster1.xml.rels",
-    "ppt/notesSlides/notesSlide1.xml", "ppt/notesSlides/_rels/notesSlide1.xml.rels",
 }
 
 
@@ -789,6 +872,12 @@ def validate_pptx(path):
         missing = REQUIRED - set(names)
         if missing:
             raise PlanError(f"output is missing package entries: {sorted(missing)}")
+        slides = sorted(name for name in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", name))
+        notes = sorted(name for name in names if re.fullmatch(r"ppt/notesSlides/notesSlide\d+\.xml", name))
+        if not slides:
+            raise PlanError("output has no slides")
+        if len(notes) != len(slides):
+            raise PlanError(f"slide/notes count mismatch: {len(slides)} slides, {len(notes)} notes")
         bad = archive.testzip()
         if bad:
             raise PlanError(f"output ZIP CRC failure: {bad}")
@@ -817,6 +906,8 @@ def validate_pptx(path):
                             raise PlanError(f"broken relationship in {name}: {target}")
 
 
+
+
 def load_plan(path):
     try:
         raw = Path(path).read_text(encoding="utf-8")
@@ -831,17 +922,20 @@ def load_plan(path):
     return plan
 
 
-def export(plan_path, out_path, notes_path=None):
+def export(plan_path, out_path, notes_path=None, mode="single"):
     plan = load_plan(plan_path)
+    deck_items = []
     with localcontext() as context:
         context.prec = 50
-        deck = Deck(plan)
-        notes = notes_text(plan)
-        files = package(plan, deck, notes)
-        data = zip_bytes(files)
+        for label, slice_plan in build_decks(plan, mode):
+            deck_items.append((label, Deck(slice_plan), notes_text(slice_plan)))
+    files = package_multi(plan, deck_items)
+    data = zip_bytes(files)
     out = Path(out_path)
     if notes_path and os.path.abspath(out) == os.path.abspath(notes_path):
         raise PlanError("--notes and --out must be different files")
+    notes_markdown = "\n\n".join(
+        f"# Slide {i} \u2014 {label}\n\n{notes}" for i, (label, _, notes) in enumerate(deck_items, 1))
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
@@ -850,11 +944,12 @@ def export(plan_path, out_path, notes_path=None):
             notes_out = Path(notes_path)
             notes_out.parent.mkdir(parents=True, exist_ok=True)
             with notes_out.open("w", encoding="utf-8", newline="\n") as handle:
-                handle.write(notes)
+                handle.write(notes_markdown)
     except OSError as exc:
         raise PlanError(f"cannot write output: {exc}") from None
-    return {"pptx": str(out), "slide_count": 1, "shape_count": deck.next_id - 2,
-            "notes_characters": len(notes), "sha256": hashlib.sha256(out.read_bytes()).hexdigest()}
+    shape_count = sum(deck.next_id - 2 for _, deck, _ in deck_items)
+    return {"pptx": str(out), "slide_count": len(deck_items), "shape_count": shape_count,
+            "notes_characters": len(notes_markdown), "sha256": hashlib.sha256(out.read_bytes()).hexdigest()}
 
 
 def main(argv=None):
@@ -862,9 +957,11 @@ def main(argv=None):
     parser.add_argument("plan", help="input plan.json")
     parser.add_argument("--out", required=True, help="output PPTX")
     parser.add_argument("--notes", help="also write UTF-8 speaker notes as Markdown")
+    parser.add_argument("--mode", choices=("single", "deck"), default="single",
+                        help="single: one full-graphic slide; deck: overview plus one slide per panel and per chart")
     args = parser.parse_args(argv)
     try:
-        summary = export(args.plan, args.out, args.notes)
+        summary = export(args.plan, args.out, args.notes, args.mode)
     except (PlanError, OSError, ValueError, TypeError) as exc:
         print(f"pptx_export.py: error: {exc}", file=sys.stderr)
         return 1

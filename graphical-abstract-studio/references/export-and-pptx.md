@@ -18,19 +18,31 @@
 
 任务指定其他文件名时，统一修改 `--basename`，不要交付两份内容相同而名字不同的图。
 
-## 2. 新建或重绘
+## 2. 新建或重绘（一键）
 
 ```bash
-python3 "$SKILL_DIR/scripts/render.py" /app/work/plan.json \
+python3 "$SKILL_DIR/scripts/run_all.py" /app/work/plan.json \
+  --out-dir /app/output --case /input/case.json --mode deck --dpi 300
+```
+
+`run_all.py` 依次执行 `layout.py`（补几何、从 CSV 取值）→ `render.py` → `pptx_export.py`
+（deck 模式）→ LibreOffice/pdftoppm 真实预览 → `validate.py --determinism` → `finalize.py`。
+需要分步调试时，单步命令与下方一致：
+
+```bash
+python3 "$SKILL_DIR/scripts/layout.py" /app/work/plan.json --out /app/output/plan.json
+python3 "$SKILL_DIR/scripts/render.py" /app/output/plan.json \
   --out-dir /app/output --basename graphical_abstract --dpi 300
-python3 "$SKILL_DIR/scripts/pptx_export.py" /app/work/plan.json \
+python3 "$SKILL_DIR/scripts/pptx_export.py" /app/output/plan.json \
   --out /app/output/graphical_abstract.pptx \
-  --notes /app/output/speaker_notes.md
+  --notes /app/output/speaker_notes.md --mode deck
 ```
 
 SVG 仅需 Python 3 标准库。PNG/PDF 后端依次尝试 CairoSVG、`rsvg-convert`、Inkscape；PDF 可回退 LibreOffice，PNG 可由真实 PDF 经 `pdftoppm` 生成，最后回退 ImageMagick。实际采用的后端和失败原因写入 `render_report.json`，不得声称所有后端都可用。
 
 PPTX 生成仅需 Python 标准库，不依赖 `python-pptx`。图表是原生可编辑形状，不是工作簿驱动的 Office Chart，也不是位图。需要 PowerPoint 中再次编辑数据时，修改 `plan.json` 并重跑，或在 PPT 中修改相应形状；不要伪称存在内嵌数据工作簿。
+
+`--mode deck` 生成多页学术 deck：第 1 页为完整图形摘要；随后每个面板一页（该面板实体与面板内关系放大、图表保留）；最后每个图表一页（放大到可读尺寸）。每页备注页含该页元素的来源映射与不确定性；`speaker_notes.md` 与备注一致。
 
 ## 3. PPTX 真实预览
 

@@ -21,10 +21,10 @@ description: 将论文、实验记录、原始图表或已有 SVG 组织为可�
 
 ## 2. 运行合同与环境
 
-- 评测时 Skill 位于 `/skills/weekly-skill`；若路径不同，定位实际 `scripts/render.py` 所在根目录并设为 `SKILL_DIR`。
+- 评测时 Skill 位于 `/skills/weekly-skill`；若路径不同，定位实际 `scripts/run_all.py` 所在根目录并设为 `SKILL_DIR`。
 - 输入：`/input/case.json`、`/input/task.md` 及其中声明的 PDF、文本、CSV、SVG 等。若提供 `environment/resources.yaml`，读取实际工具清单。
 - 输出：`/app/output/result.json` 必须含 `case_id` 和原 `output_contract` 的**全部字段**；字段名不改写。无法映射的字段保留 null 并降为 `partial`。
-- 预算：64 次模型请求、900 秒、单次响应 16384 tokens。常规流程控制在约 15–20 次模型请求；LibreOffice 不重复无效重启。
+- 预算：64 次模型请求、900 秒、单次响应 16384 tokens。常规流程约 8–13 次模型请求（P3 一键构建合并渲染/导出/预览/校验/交付）；LibreOffice 不重复无效重启。
 - Python 3 标准库即可生成 SVG、PPTX 和备注。真实导出依赖检测到的 CairoSVG/rsvg-convert/Inkscape/LibreOffice/pdftoppm/ImageMagick；以 `render_report.json` 实测为准，不联网安装作为前提。
 
 定位命令：
@@ -32,9 +32,9 @@ description: 将论文、实验记录、原始图表或已有 SVG 组织为可�
 ```bash
 mkdir -p /app/work /app/output
 for root in /skills/weekly-skill /skills/* /app/submission; do
-  if [ -f "$root/scripts/render.py" ]; then SKILL_DIR="$root"; break; fi
+  if [ -f "$root/scripts/run_all.py" ]; then SKILL_DIR="$root"; break; fi
 done
-test -n "$SKILL_DIR" || { echo "Skill renderer not found"; exit 2; }
+test -n "$SKILL_DIR" || { echo "Skill scripts not found"; exit 2; }
 ```
 
 ## 3. 阶段流程
@@ -44,9 +44,9 @@ test -n "$SKILL_DIR" || { echo "Skill renderer not found"; exit 2; }
 | P0 合同与材料发现 | 读 case/task，抄录合同字段，盘点文件和可用工具 | 材料清单、合同字段清单 |
 | P1 科学阅读 | PDF 分页提取、目标页真实渲染、读图注/正文/数据 | 关键页、数据定位、操作类型判断 |
 | P2 证据计划 | 提取四要素、实体关系、数据编码和不确定性 | `/app/work/plan.json` |
-| P3 同源构建 | 渲染 SVG/PNG/PDF，导出 PPTX/notes | 真实图稿与 render_report |
-| P4 双重复核 | 机械校验 + 对照原材料语义复核 + 查看预览 | check_report、修改记录 |
-| P5 合同交付 | 汇总哈希、来源、状态、版本、限制和复跑命令 | `/app/output/result.json` |
+| P3 一键构建 | `run_all.py`：自动布局→SVG/PNG/PDF→deck PPTX/notes→真实预览→校验→result | 全部真实产物与三份报告 |
+| P4 双重复核 | 机械校验 + 对照原材料语义复核 + 查看真实预览 | check_report、修改记录 |
+| P5 合同交付 | 核对 result.json 合同字段、哈希、来源、状态、版本、限制和复跑命令 | `/app/output/result.json` |
 
 ### P0：发现（1–2 次请求）
 
@@ -79,32 +79,43 @@ pdftoppm -f N -l N -png -r 160 -singlefile /input/actual.pdf /app/work/page-N
 
 ### P2：编写 plan.json（1–2 次请求）
 
-严格按 `references/plan-schema.md` 写入：
+严格按 `references/plan-schema.md` 写入。**几何可以省略**：`rect`、`waypoints` 和图表
+`values` 由 `layout.py` 确定性补齐；只有需要表达精确空间关系时才写显式坐标。
 
 - `narrative` 四要素各自有来源；结论保留研究条件、对象和适用范围。
 - `panels` 默认按 question→method→results→conclusion 排列。结果区放最强证据，方法区只保留理解主线所需步骤。
 - `entities`/`relations` 名称照材料术语；一个实体一个稳定 ID；关系逐条核对方向。
-- `charts` 粘贴实际绘制值，并保留 CSV 路径、列名和 `data_sha256`；视觉通道、图例和单位一一对应。
+- `charts` 给出真实 CSV 路径、`x_column` 与各系列 `column`；数值由布局器从 CSV 逐单元格读入
+  （也可显式给出，但与 CSV 不符会被拒绝）。视觉通道、图例和单位一一对应。
 - `texts` 中的结论、图注、比例尺、样本量、统计标记只写材料明确支持的内容。
 - 所有不确定项进入 `uncertainty`。不能用“不确定”掩盖本应省略的无依据内容。
 
-布局建议：1600×900 px、240×135 mm；标题区约 80 px，四面板从 y=120 开始；正文图元标签通常 ≥18 px，图表文字 ≥10 px；底部保留结论边界。颜色采用色觉友好色板，并辅以文字/线型。不要为填满画布添加无证据图标。
+布局由脚本按 1600×900 px、240×135 mm 默认画布完成：四面板横排，实体在面板内自上而下排布，
+关系自动路由为最近边界正交连线。任务指定其他尺寸时把尺寸写入 `meta.canvas_px/canvas_mm`。
+颜色采用色觉友好色板，并辅以文字/线型；不要为填满画布添加无证据图标。
 
-### P3：构建与真实预览（1–3 次请求）
+### P3：一键构建（1 次请求）
 
 新建/重绘：
 
 ```bash
-python3 "$SKILL_DIR/scripts/render.py" /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract --dpi 300
-python3 "$SKILL_DIR/scripts/pptx_export.py" /app/work/plan.json \
-  --out /app/output/graphical_abstract.pptx \
-  --notes /app/output/speaker_notes.md
+python3 "$SKILL_DIR/scripts/run_all.py" /app/work/plan.json \
+  --out-dir /app/output --case /input/case.json --mode deck --dpi 300 \
+  --change-log /app/work/change_log.jsonl
 ```
 
-先用 `--only svg` 可快速保存早期版本。出现 overflow 时缩短文字、扩大区域或减少非关键元素后重跑，不用缩小到不可读字号解决。
+一次完成：确定性布局（含 CSV 取值）→ 分层 SVG → 真实 PNG/PDF → deck PPTX（总览页 +
+每面板一页 + 每图表一页，备注含逐元素证据）→ LibreOffice/pdftoppm 真实预览 →
+机械校验（含确定性重渲染）→ `result.json`。内部步骤命令见 `references/export-and-pptx.md`。
 
-PPTX 必须另做真实预览；具体 LibreOffice 和 `pdftoppm` 命令见 `references/export-and-pptx.md`。预览输出为 `slides.pdf`、`slides.png`，不能用主图 PNG 冒充。
+先出早期版本可用：
+
+```bash
+python3 "$SKILL_DIR/scripts/layout.py" /app/work/plan.json --out /app/output/plan.json
+python3 "$SKILL_DIR/scripts/render.py" /app/output/plan.json --out-dir /app/output --only svg
+```
+
+出现 overflow 时缩短文字、扩大区域或减少非关键元素后重跑，不用缩小到不可读字号解决。
 
 来源保持编辑：
 
@@ -116,18 +127,18 @@ python3 "$SKILL_DIR/scripts/edit_svg.py" /input/original.svg \
 
 此路径不再运行 `render.py` 覆盖 SVG。操作规范和限制见导出文档。计划若只覆盖局部编辑，不生成看似完整的 PPT；在 limits 说明。
 
-### P4：机械与语义复核（2–5 次请求）
+### P4：机械与语义复核（2–4 次请求）
 
-新建/重绘：
+新建/重绘的机械校验已在 P3 内完成；本阶段先读 `check_report.json`，非 PASS 时按
+具体失败项修 `plan.json` 后重跑 P3（最多两轮集中修复，未解决项降级而非隐藏）。
+
+编辑模式用单独校验命令（P3 已执行编辑）追加 `--edit-report`，去掉 `--determinism`：
 
 ```bash
 python3 "$SKILL_DIR/scripts/validate.py" /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract --determinism \
-  --pptx /app/output/graphical_abstract.pptx \
-  --pptx-preview /app/output/slides.pdf /app/output/slides.png
+  --out-dir /app/output --basename graphical_abstract \
+  --edit-report /app/output/source_edit_report.json
 ```
-
-编辑模式追加 `--edit-report /app/output/source_edit_report.json`，去掉 `--determinism`；来源保持由实际编辑报告验证。
 
 机械检查 PASS 后，再对照材料逐项复核：
 
@@ -137,19 +148,18 @@ python3 "$SKILL_DIR/scripts/validate.py" /app/work/plan.json \
 4. 查看主图 PNG 与 PPT 预览：无遮挡、无截断、无中文方框、无断头箭头、阅读顺序明确。PPT 中各图元可选中编辑，备注能定位到实际页/节/记录。
 5. 所有变更写入 `/app/work/change_log.jsonl`，每项含实际时间、修改内容、原因和来源。修改计划后同时重跑相关导出与校验，最多两轮集中修复；未解决项降级而非隐藏。
 
-### P5：result.json（1 次请求）
+### P5：核对 result.json（1 次请求）
 
-```bash
-python3 "$SKILL_DIR/scripts/finalize.py" \
-  --case /input/case.json --plan /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract \
-  --status success --change-log /app/work/change_log.jsonl \
-  --task-summary "Source-bound graphical abstract with editable SVG/PPTX and real previews"
-```
+P3 的 `run_all.py` 已调用 `finalize.py` 生成 `/app/output/result.json`：真实文件
+SHA256、来源映射、验证、版本、不确定性和变更记录均已汇总；缺合同字段或校验未
+PASS 时自动降级。本阶段重新解析 result.json，逐项核对 `case_id`、`status`、合同
+字段、哈希与 limits 与实际文件一致。合同中有通用字段以外的名称时，在 P2 记录的
+真实值基础上用 `--field '原字段名={"path":"实际文件"}'` 重跑 finalize；不填占位答案。
+手动修改 result.json 后必须重新解析 JSON 并更新受影响哈希。
 
-`finalize.py` 汇总实际文件 SHA256、来源映射、验证、版本、不确定性和变更记录；缺合同字段或校验未 PASS 时自动降级。合同中有通用字段以外的名称时，用可复核真实值追加 `--field '原字段名={"path":"实际文件"}'`；不要填写占位答案。再次手动修改 result.json 后必须重新解析 JSON 并更新受影响哈希。
-
-成功交付至少包括：可编辑 SVG、真实 PNG/PDF、plan.json、来源/备注、render/check 报告和 result.json。PPTX 失败但主图完整时 `partial`，不得把主图预览称作 PPT 预览。
+成功交付至少包括：可编辑 SVG、真实 PNG/PDF、plan.json、deck PPTX 与来源/备注、
+slides.pdf/png 真实预览、render/check 报告和 result.json。PPTX 失败但主图完整时
+`partial`，不得把主图预览称作 PPT 预览。
 
 ## 4. 输出语义
 

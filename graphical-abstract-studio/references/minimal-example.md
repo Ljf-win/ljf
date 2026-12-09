@@ -10,30 +10,25 @@
 
 ## 调用
 
-在 Skill 根目录执行：
+在 Skill 根目录执行（deck 模式，含真实 PPT 预览）：
 
 ```bash
 SKILL_DIR="$(pwd)"
 WORK="$(mktemp -d)"
-python3 "$SKILL_DIR/scripts/render.py" examples/minimal_plan.json \
-  --out-dir "$WORK" --dpi 150
-python3 "$SKILL_DIR/scripts/pptx_export.py" examples/minimal_plan.json \
-  --out "$WORK/graphical_abstract.pptx" --notes "$WORK/speaker_notes.md"
-python3 "$SKILL_DIR/scripts/validate.py" examples/minimal_plan.json \
-  --out-dir "$WORK" --determinism --pptx "$WORK/graphical_abstract.pptx"
+cp examples/minimal_source.md examples/minimal_data.csv "$WORK/"
+python3 "$SKILL_DIR/scripts/run_all.py" examples/minimal_plan.json \
+  --out-dir "$WORK" --mode deck --dpi 150
 ```
 
-若 LibreOffice 可用，再按 `references/export-and-pptx.md` 生成 slides.pdf/png，并给校验器追加：
-
-```bash
---pptx-preview "$WORK/slides.pdf" "$WORK/slides.png"
-```
+示例 plan 中的几何与图表数值也可以全部删除——`layout.py` 会补齐并核对 CSV；这正是
+评审运行时的推荐写法。输出中的 `run_all_report.json` 汇总每一步的真实结果。
 
 ## 示意输出（文件名说明，不附带预制结果）
 
 - `graphical_abstract.svg`：分层可编辑矢量源。
 - `graphical_abstract.png` / `.pdf`：从该 SVG 实际导出的预览。
-- `graphical_abstract.pptx`：一页原生可编辑形状，备注含证据映射。
+- `graphical_abstract.pptx`：deck 模式多页原生可编辑形状，总览 + 每面板一页 + 图表页，备注含证据映射。
+- `slides.pdf` / `slides.png`：由 LibreOffice/pdftoppm 实际打开 PPTX 后导出的预览。
 - `speaker_notes.md`：合成案例的讲稿、逐元素来源和不确定性。
 - `render_report.json` / `check_report.json`：本次实际运行产生的记录。
 
