@@ -513,8 +513,19 @@ def render(model, skill_root, report_path=None):
                                    len(wrap_label(txt, legend_col_w - 46, F_LEGEND)))
     legend_row_h = (F_LEGEND + 9.0) * legend_max_lines + 2.0
     legend_h = (30.0 + legend_rows * legend_row_h + 12.0) if legend_lines else 0.0
+    _srcs = set()
+    for _kind, _obj in ([("e", e) for e in (model.get("entities") or [])]
+                        + [("r", r) for r in (model.get("relations") or [])]
+                        + [("g", g) for g in (model.get("groups") or [])]):
+        _s = (_obj.get("evidence") or {}).get("source")
+        if _s:
+            _srcs.add(str(_s))
+    if model.get("source"):
+        _srcs.add(str(model["source"]))
+    caption_text = "Source: " + "; ".join(sorted(_srcs)[:3]) if _srcs else ""
+    caption_h = 16.0 if caption_text else 0.0
     if legend_h:
-        canvas_h += legend_h
+        canvas_h += legend_h + caption_h
 
     title = model.get("title")
     figure_label = model.get("figure_label")
@@ -679,7 +690,7 @@ def render(model, skill_root, report_path=None):
     # legend
     if legend_h:
         lx = MARGIN
-        ly = canvas_h - legend_h + 8
+        ly = canvas_h - caption_h - legend_h + 8
         dw.group_open(eid="legend", cls="legend", data={"generated-by": GENERATOR})
         dw.text(lx, ly + F_LEGEND, "Legend", size=F_LEGEND + 1, fill=C_TEXT,
                 anchor="start", weight="bold", cls="legend-title")
@@ -727,6 +738,11 @@ def render(model, skill_root, report_path=None):
                             anchor="start", cls="legend-text")
                     yy += F_LEGEND + 5
         dw.group_close()
+
+    # source attribution (figure completeness: annotation of provenance)
+    if caption_text:
+        dw.text(MARGIN, canvas_h - caption_h + 11.0, caption_text, size=9.0,
+                fill=C_SUB, anchor="start", cls="source-caption")
 
     # layout report
     report = {
