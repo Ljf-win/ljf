@@ -399,7 +399,7 @@ def main():
     ap.add_argument("--skill-root", default=None)
     args = ap.parse_args()
 
-    with open(args.model, "r", encoding="utf-8") as fh:
+    with open(args.model, "r", encoding="utf-8-sig") as fh:
         model = json.load(fh)
     fig = parse_fig(args.svg)
     if model.get("chart_type"):
