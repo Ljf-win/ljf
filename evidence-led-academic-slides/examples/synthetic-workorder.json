@@ -1,0 +1,11 @@
+{
+  "case_id": "SYN-SLIDES-LOCAL",
+  "example_only": true,
+  "mode": "generate",
+  "total_slides": 4,
+  "audience": "methods-class demonstration",
+  "duration_seconds": 240,
+  "language": "English",
+  "required_visual": "native_chart",
+  "output_contract": ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"]
+}

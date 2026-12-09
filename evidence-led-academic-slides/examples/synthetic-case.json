@@ -1,0 +1,22 @@
+{
+  "case_id": "SYN-SLIDES-LOCAL",
+  "example_only": true,
+  "material": "synthetic-material.md",
+  "constraints": {
+    "mode": "generate",
+    "total_slides": 4,
+    "audience": "methods-class demonstration",
+    "duration_seconds": 240,
+    "language": "English"
+  },
+  "output_contract": [
+    "case_id",
+    "status",
+    "editable_source",
+    "export_artifact",
+    "content_map",
+    "compliance_checks",
+    "exceptions"
+  ],
+  "notice": "Synthetic interface example only; not a formal case or expected answer."
+}

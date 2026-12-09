@@ -1,0 +1,8 @@
+{
+  "case_id": "SYN-SLIDES-LOCAL",
+  "example_only": true,
+  "documents": [
+    {"source_id": "syn", "path": "synthetic-material.md", "role": "sole synthetic source"}
+  ],
+  "notice": "Metadata for the synthetic interface example; no formal research material."
+}

@@ -1,0 +1,78 @@
+{
+  "example_only": true,
+  "case_id": "SYN-SLIDES-LOCAL",
+  "route": "generate",
+  "constraints": {
+    "total_slides": 4,
+    "audience": "methods-class demonstration",
+    "duration_seconds": 240,
+    "language": "English"
+  },
+  "sources": [
+    {"source_id": "syn", "path": "synthetic-material.md"}
+  ],
+  "slides": [
+    {
+      "slide": 1,
+      "layout_index": 6,
+      "role": "opening",
+      "title": "A synthetic workflow binds every slide claim to its source",
+      "claim": "This example demonstrates traceable slide construction without reporting science.",
+      "bullets": ["Synthetic material only", "Editable pages, notes and real rendering"],
+      "visual": null,
+      "evidence": [{"source_id": "syn", "locator": "synthetic-material.md, title and Interface", "excerpt": "SYNTHETIC MINIMAL EXAMPLE — NOT A FORMAL CASE", "kind": "task"}],
+      "notes": "Open by stating that all values are invented for interface testing. The example demonstrates mechanics, not a scientific finding.",
+      "time_seconds": 45,
+      "uncertainty": []
+    },
+    {
+      "slide": 2,
+      "layout_index": 6,
+      "role": "method",
+      "title": "The synthetic design compares two pipeline conditions",
+      "claim": "Control and assisted conditions organize the exercise.",
+      "bullets": ["Control and assisted pipelines", "Three runs per condition; values are pedagogical labels"],
+      "visual": null,
+      "evidence": [{"source_id": "syn", "locator": "synthetic-material.md, Synthetic design", "excerpt": "The synthetic exercise defines control and assisted pipeline conditions. The exercise compares assembly time using three runs per condition.", "kind": "paper"}],
+      "notes": "Explain the comparison without treating it as an experiment. The word three is spelled out on the slide while the source design is retained verbatim here.",
+      "time_seconds": 60,
+      "uncertainty": []
+    },
+    {
+      "slide": 3,
+      "layout_index": 6,
+      "role": "result",
+      "title": "The synthetic assisted mean is 8.4 s versus 12.6 s",
+      "claim": "The example's assisted mean is lower within the synthetic labels.",
+      "bullets": ["Control mean: 12.6 s (n = 3)", "Assisted mean: 8.4 s (n = 3)"],
+      "visual": {
+        "kind": "chart",
+        "chart_type": "column",
+        "categories": ["Control", "Assisted"],
+        "series": [{"name": "Mean assembly time (s)", "values": ["12.6", "8.4"]}],
+        "y_axis_title": "Mean assembly time (s)",
+        "caption": "Synthetic values from the example material"
+      },
+      "evidence": [{"source_id": "syn", "locator": "synthetic-material.md, Synthetic values", "excerpt": "The synthetic control condition has mean assembly time 12.6 s across n = 3 runs. The synthetic assisted condition has mean assembly time 8.4 s across n = 3 runs.", "kind": "data"}],
+      "notes": "Read both values exactly. Do not calculate an improvement percentage or generalize beyond the synthetic exercise.",
+      "time_seconds": 75,
+      "uncertainty": ["All values are synthetic and cannot support a scientific comparison."]
+    },
+    {
+      "slide": 4,
+      "layout_index": 6,
+      "role": "limitation",
+      "title": "Synthetic limits prohibit scientific interpretation",
+      "claim": "The demonstration ends at interface verification.",
+      "bullets": ["Synthetic values only", "Three runs are insufficient for inference", "No statistical or scientific conclusion"],
+      "visual": null,
+      "evidence": [{"source_id": "syn", "locator": "synthetic-material.md, Limits", "excerpt": "The values are synthetic, the sample is too small for inference, and no statistical or scientific conclusion is permitted.", "kind": "paper"}],
+      "notes": "Close by separating technical validation from scientific validation. A successful render does not make the synthetic numbers meaningful.",
+      "time_seconds": 60,
+      "uncertainty": []
+    }
+  ],
+  "decisions": [
+    {"action": "qualify", "object": "all pages", "reason": "Synthetic data are for interface demonstration only."}
+  ]
+}
