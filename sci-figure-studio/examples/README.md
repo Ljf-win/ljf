@@ -62,7 +62,10 @@ python /skills/weekly-skill/scripts/verify_svg.py /app/work/model.json \
 python /skills/weekly-skill/scripts/export_svg.py /app/work/figure.svg \
   -o /app/output --pdf --dpi 300 --model /app/work/model.json
 
-# Step 7 契约输出校验（exit 0 才算通过）
+# Step 7 自动装配（从真实产物生成 result.json，不手写）+
+# 契约输出校验（exit 0 才算通过）
+python /skills/weekly-skill/scripts/assemble_result.py \
+  --case /input/case.json --work /app/work --output /app/output
 python /skills/weekly-skill/scripts/check_result.py \
   --result /app/output/result.json --case /input/case.json
 ```
