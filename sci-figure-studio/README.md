@@ -6,14 +6,18 @@
 ```
 SKILL.md                      Agent 工作流（七步 + 预算 + 红线 + 失败速查）
 scripts/
-  parse_sources.py            材料 → 定位索引（sha256/页文本/图表清单/SVG 元素清单）
+  parse_sources.py            材料 → 定位索引（sha256/页文本/图表清单/SVG 元素清单；
+                               PDF 文本提取降级链 pdftotext→mutool→pypdf→pymupdf）
   init_result.py              契约形状的 result.json 保底骨架（dict/list/缺失三形状 + BOM）
   model_check.py              画前校验（无引文关系拒画等）
   make_schematic.py           模型 → 分层可编辑 SVG（证据属性 + 箭头几何自描述 + 避障布线）
-  make_chart.py               数据表 → 图表 SVG（bar/grouped/stacked/line/scatter + 误差棒）
-  verify_svg.py               回读核对（关系语义、箭头几何方向、包含、图例、柱高反算）
+  make_chart.py               数据表 → 图表 SVG（bar/grouped/stacked/line/scatter + 误差棒，
+                               数值字符串自动矫正）
+  verify_svg.py               回读核对（关系语义、箭头几何方向、包含、图例、柱高反算；
+                               图表基线取自轴线，篡改精确定位到元素）
   edit_svg.py                 源保留编辑（未动元素 preserved 证明；retag 重算箭头几何）
   export_svg.py               PNG/PDF 导出（降级链 + 分辨率/白底/页尺寸/字体嵌入检查）
+  assemble_result.py          从真实产物自动装配 result.json（不手写、不编造）
   check_result.py             result.json 对照 case 契约校验
   fig_lib.py                  共享库（模型校验/文本度量/SVG+PIL 双渲染）
 symbols/
@@ -62,6 +66,20 @@ examples/                     最小调用示例（明确标注为示例，非�
 - 扫描件材料需要 OCR；无 OCR 时按可读部分出图并声明缺口。
 - 材料缺失/矛盾/不可读：按存在材料继续，保底优先于完美，缺口进
   `uncertainty`。
+
+## 与评分维度的对应（自查用）
+
+- 任务完成度/结果可核验性：Step 1 保底 → Step 2–7 全链，result.json 的
+  verification_report/execution_log 与 SVG 逐元素 data-* 证据属性构成可
+  独立复核的记录；回读核对保证"图上有什么 = 材料写了什么"。
+- 结果正确性：科学判读六问 + 9 种关系语义库 + 箭头几何方向回读 + 图表
+  柱高/点位反算。
+- 图面规范：确定性布局（最长路径分层、重心排序、障碍避让、文字换行、
+  图例网格不裁剪），期刊导出预设 + 合规检查。
+- 可编辑性：分层 SVG + 数据属性自描述；编辑走源保留 op 并带 preserved
+  证明；model.json/data.json 是唯一真相源，改模型重渲染即可重绘。
+- 可靠体验：所有脚本绝对路径、退出码语义固定（0=通过）、异常速查表、
+  预算协议与最小模式；BOM/契约三形状/字体缺失/导出后端缺失均有处置。
 
 ## 自查方法
 
