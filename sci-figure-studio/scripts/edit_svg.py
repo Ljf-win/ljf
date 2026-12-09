@@ -238,7 +238,7 @@ def main():
     root = tree.getroot()
 
     before = {i: canon(el) for i, el in enumerate(iter_el(root))}
-    ops = json.load(open(args.edits, "r", encoding="utf-8")).get("ops", [])
+    ops = json.load(open(args.edits, "r", encoding="utf-8-sig")).get("ops", [])
     results = []
     all_ok = True
     for i, op in enumerate(ops):
