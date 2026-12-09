@@ -29,6 +29,16 @@ from fig_lib import (  # noqa: E402
 CHART_TYPES = ("bar", "grouped_bar", "stacked_bar", "line", "scatter")
 
 
+def _num(v):
+    """coerce numeric strings (agent-written JSON often quotes numbers)."""
+    if isinstance(v, bool):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def check_data(d: dict) -> dict:
     errors, warns = [], []
     if not isinstance(d, dict):
@@ -65,10 +75,12 @@ def check_data(d: dict) -> dict:
         if len(vals) != n_x:
             errors.append("series_value_count_mismatch:%s(%d!=%d)" % (s.get("name"), len(vals), n_x))
         for v in vals:
-            if not isinstance(v, (int, float)) or (isinstance(v, float) and math.isnan(v)):
+            if _num(v) is None or (isinstance(v, float) and math.isnan(v)):
                 errors.append("non_numeric_value:%s" % s.get("name"))
                 break
         errs = s.get("errors")
+        if errs is not None:
+            errs = [_num(e) if e is not None else None for e in errs]
         if errs is not None and len(errs) != n_x:
             errors.append("series_error_count_mismatch:%s" % s.get("name"))
         ev = s.get("evidence") or {}
@@ -215,8 +227,12 @@ def render(d: dict, skill_root):
     slot = plot_w / max(1, len(cats))
     for si, s in enumerate(series):
         color = s.get("color") or palette[si % len(palette)]
-        vals = [float(v) for v in s.get("values") or []]
+        vals = [_num(v) for v in s.get("values") or []]
+        if any(v is None for v in vals):
+            raise ValueError("non-numeric value in series %s" % s.get("name"))
         errs = s.get("errors")
+        if errs is not None:
+            errs = [_num(e) if e is not None else None for e in errs]
         if ct in ("bar", "grouped_bar"):
             n_s = len(series)
             bw = slot * 0.7 / n_s
@@ -249,7 +265,7 @@ def render(d: dict, skill_root):
             for i in range(len(cats)):
                 acc = 0.0
                 for s2 in series:
-                    v = float((s2.get("values") or [])[i])
+                    v = _num((s2.get("values") or [])[i])
                     if v >= 0:
                         y0, y1 = Y(acc + v), Y(acc)
                         acc += v
@@ -329,7 +345,7 @@ def main():
     args = ap.parse_args()
     skill_root = args.skill_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-    with open(args.model, "r", encoding="utf-8") as fh:
+    with open(args.model, "r", encoding="utf-8-sig") as fh:
         d = json.load(fh)
     findings = check_data(d)
     if findings["errors"]:
