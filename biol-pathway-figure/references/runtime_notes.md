@@ -20,14 +20,17 @@
 |---|---|---|---|
 | S0 ingest | ≤3 | run scripts/ingest.py; read case.json, task.md, workorder | proceed with what parsed |
 | S1 read sources | ≤12 | pdftotext pages / render needed figure pages / read data files | read only workorder-named sources |
-| S2 model | ≤14 | author figure_model.json with locator+quote; model_validate until clean | keep partial model; mark gaps as exceptions |
-| S3 build | ≤5 | build_svg / build_chart_svg; render PNG/PDF | matplotlib fallback always |
+| S2 model | ≤14 | scaffold with model_template.py; fill figure/chart model with locator+quote; model_validate until clean | keep partial model; mark gaps as exceptions |
+| S3 build | ≤5 | build_svg / build_chart_svg (coordinates optional: auto-layout); render PNG/PDF | matplotlib fallback always |
 | S4 inspect+fix | ≤8 | view PNG; fix model; re-render (≤2 rounds) | accept last render; note defects |
-| S5 finalize | ≤6 | check.py; edit_record; result.json; list files | write result.json even if check fails |
+| S5 finalize | ≤6 | check.py; edit_record.json; finalize.py assembles result.json | finalize with status=partial before budget ends |
 
 Reserve ≥5 requests and the last 60 s for writing result.json and listing
 output files. Save after every phase (result.json partial is written by S0
-already).
+already). Never hand-write result.json: finalize.py mirrors the model into
+content_map and the check report into compliance_checks, so the contract can
+neither drift nor be malformed; the agent only reviews and sets the honest
+status/exceptions.
 
 ## 3. status semantics (result.json)
 

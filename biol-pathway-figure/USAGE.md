@@ -29,8 +29,9 @@
 ```bash
 # 1. 摄入
 python3 scripts/ingest.py --input /input --output /app/output --work /app/work
-# 2. 读源材料（PDF 用 pdftotext / 渲染页；数据文件直接读）
-# 3. 写 figure_model.json（语义抽取，逐元素 locator+quote）
+# 2. 读源材料（PDF 按页 pdftotext / 渲染页理解布局；数据文件直接读）
+# 3. 建模：先生成骨架再填空（坐标可省略，构建器自动排版）
+python3 scripts/model_template.py --kind mechanism --out /app/work/figure_model.json
 python3 scripts/model_validate.py --model /app/work/figure_model.json
 # 4. 构建 + 导出
 python3 scripts/build_svg.py --model /app/work/figure_model.json --out /app/output/figure.svg
@@ -39,7 +40,9 @@ python3 scripts/render_mpl.py --model /app/work/figure_model.json --outdir /app/
 # 5. 目检 PNG（箭头/方向/区室/图例/标签），必要时改模型重渲染
 # 6. 校验与收口
 python3 scripts/check.py --output /app/output --model /app/work/figure_model.json --work /app/work
-# 7. 写 edit_record.json，补全 result.json 的 status/checks/exceptions
+python3 scripts/finalize.py --input /input --output /app/output --work /app/work \
+    --model /app/work/figure_model.json --pipeline <实际管道>
+# 7. 复核 finalize 生成的 result.json 的 status/exceptions 是否如实
 ```
 
 ## 4. 依赖与版本
@@ -53,12 +56,17 @@ python3 scripts/check.py --output /app/output --model /app/work/figure_model.jso
 ## 5. 关键方法
 
 - **先建模后渲染**：语义抽取与布局写入 figure_model.json，SVG/PNG/PDF 全部
-  由同一模型确定性生成——三种格式语义必然一致，图例从模型编码自动生成。
+  由同一模型确定性生成——三种格式语义必然一致，图例从模型编码自动生成；
+  **坐标可省略**：构建器按区室+关系拓扑自动排版（确定性、防重叠），显式坐标
+  仅用于覆盖。
+- **结果自动装配**：finalize.py 从模型镜像 content_map、从 check 报告并入
+  compliance_checks、按真实状态定 status——result.json 不会被代理手写破坏。
 - **箭头即断言**：每种关系语义映射到不同箭头/端点（激活=实心三角、
   抑制=垂直横杠、修饰=圆点+标记、结合=无箭头、转运=空心箭头），
   证据强度映射线型（直接=实线、推断=虚线、不确定=点线），未知方向明确画"?"。
 - **区室约束**：胞外—细胞膜（跨膜受体跨带）—胞质—核的标准分层；任何区室
-  归属必须有材料依据。
+  归属必须有材料依据。经典通路范式（受体→级联→转录因子、负调控、泛素化、
+  核转位等）见 references/pathway_patterns.md。
 - **证据链**：每个元素带 locator（文件#页/行）+ 逐字 quote；冲突并列保留并标
   source_conflict；缺信息记 missing_direction/not_in_source，不静默补造。
 
@@ -77,13 +85,13 @@ python3 scripts/check.py --output /app/output --model /app/work/figure_model.jso
 - 空输入/坏 JSON/缺材料/超大文件：ingest 容错并记录（selftest 覆盖）。
 - 导出失败：渲染回退链（浏览器→matplotlib→仅 SVG+partial），每一步降级都
   写入 exceptions 与 export_artifact.pipeline。
-- 自查入口：`python3 scripts/selftest.py`（6 场景，全过 exit 0）与
+- 自查入口：`python3 scripts/selftest.py`（7 场景，全过 exit 0）与
   `python3 scripts/check.py`（SVG 解析/图层/证据覆盖/PNG 尺寸与非空白/
   PDF 页数/图例一致性）。
 
 ## 8. 维护信息
 
-- 版本：1.0.0（2026-12-09）。修改绘图语法时同步更新
+- 版本：1.1.0（2026-12-09）。修改绘图语法时同步更新
   references/drawing_grammar.md 与 scripts/build_svg.py 的映射表，二者必须一致。
 - 已知边界：matplotlib 孪生渲染与浏览器渲染存在字体度量的细微差异；
   PDF 文本层在无 pdftotext 的环境只做魔数校验。

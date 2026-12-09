@@ -111,6 +111,10 @@ def case_pipeline(tmp, chart=False):
     inp = stage_inputs(tmp, "chart" if chart else "normal")
     out, work = os.path.join(tmp, "out"), os.path.join(tmp, "work")
     os.makedirs(out); os.makedirs(work)
+    # real flow: S0 ingest writes the early partial result.json first
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "ingest.py"),
+             "--input", inp, "--output", out, "--work", work])
+    assert r.returncode == 0, r.stderr
     model = os.path.join(DEMO, "demo_chart_model.json" if chart else "demo_model.json")
     if chart:
         r = run([sys.executable, os.path.join(SKILL, "scripts", "build_chart_svg.py"),
@@ -134,13 +138,6 @@ def case_pipeline(tmp, chart=False):
     assert png.startswith(b"\x89PNG"), "PNG magic"
     pdf = open(os.path.join(out, "figure.pdf"), "rb").read(8)
     assert pdf.startswith(b"%PDF-"), "PDF magic"
-    # a minimal legal result.json mirrors the real flow (agent writes it)
-    with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
-        json.dump({"case_id": "SYN-DEMO", "status": "partial",
-                   "editable_source": {"path": "figure.svg", "format": "svg",
-                                       "layers": []},
-                   "export_artifact": [{"path": "figure.png"}, {"path": "figure.pdf"}],
-                   "content_map": {}, "compliance_checks": [], "exceptions": []}, f)
     # deterministic: rebuild -> byte-identical
     r2 = run([sys.executable, os.path.join(SKILL, "scripts",
               "build_chart_svg.py" if chart else "build_svg.py"),
@@ -153,7 +150,55 @@ def case_pipeline(tmp, chart=False):
     r = run([sys.executable, os.path.join(SKILL, "scripts", "check.py"),
              "--output", out, "--model", model, "--work", work])
     assert r.returncode == 0, f"check.py failed: {r.stdout} {r.stderr}"
-    return f"{'chart' if chart else 'mechanism'} pipeline: model->SVG->PNG+PDF->check OK, deterministic"
+    # finalize assembles the contract
+    with open(os.path.join(out, "edit_record.json"), "w") as f:
+        json.dump({"case_id": "SYN-DEMO", "edits": []}, f)
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "finalize.py"),
+             "--input", inp, "--output", out, "--work", work, "--model", model,
+             "--pipeline", "render_mpl"])
+    assert r.returncode == 0, f"finalize failed: {r.stderr}"
+    res = json.load(open(os.path.join(out, "result.json")))
+    for k in ("case_id", "status", "editable_source", "export_artifact",
+              "content_map", "compliance_checks", "exceptions"):
+        assert k in res, f"missing contract field {k}"
+    assert res["status"] in ("complete", "partial")
+    return f"{'chart' if chart else 'mechanism'} pipeline: model->SVG->PNG+PDF->check->finalize OK, deterministic"
+
+
+def case_autolayout(tmp):
+    """Model WITHOUT coordinates: builder auto-layouts per compartment."""
+    inp = stage_inputs(tmp, "normal")
+    out, work = os.path.join(tmp, "out"), os.path.join(tmp, "work")
+    os.makedirs(out); os.makedirs(work)
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "ingest.py"),
+             "--input", inp, "--output", out, "--work", work])
+    assert r.returncode == 0, r.stderr
+    model = json.load(open(os.path.join(DEMO, "demo_model.json")))
+    for n in model["entities"]:
+        n.pop("x", None); n.pop("y", None)
+        n["compartment"] = {
+            "BMP2": "comp-ec", "BMPR1A": "comp-pm", "SMAD158": "comp-cy",
+            "SMAD7": "comp-cy", "SMAD4": "comp-cy", "SMAD158-SMAD4": "comp-nu",
+            "ID1": "comp-nu"}[n["id"]]
+    auto_model = os.path.join(work, "auto_model.json")
+    json.dump(model, open(auto_model, "w"))
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "model_validate.py"),
+             "--model", auto_model])
+    assert r.returncode == 0, f"auto model invalid: {r.stdout} {r.stderr}"
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "build_svg.py"),
+             "--model", auto_model, "--out", os.path.join(out, "figure.svg")])
+    assert r.returncode == 0, r.stderr
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "render_mpl.py"),
+             "--model", auto_model, "--outdir", out, "--type", "mechanism"])
+    assert r.returncode == 0, r.stderr
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "check.py"),
+             "--output", out, "--model", auto_model, "--work", work])
+    assert r.returncode == 0, f"check.py failed: {r.stdout} {r.stderr}"
+    # every entity got coordinates within the canvas
+    svg = open(os.path.join(out, "figure.svg")).read()
+    for n in model["entities"]:
+        assert f'id="node-{n["id"]}"' in svg, f"{n['id']} missing from SVG"
+    return "auto-layout: coordinate-free model -> positioned SVG + exports + check OK"
 
 
 def main():
@@ -164,6 +209,7 @@ def main():
     tmp_root = os.path.join(tempfile.gettempdir(), "biol-pathway-selftest")
     shutil.rmtree(tmp_root, ignore_errors=True)
     for name, fn in [("normal", case_pipeline), ("chart", case_pipeline),
+                     ("autolayout", case_autolayout),
                      ("empty", case_empty), ("bad-json", case_bad),
                      ("missing-material", case_missing), ("oversize-file", case_oversize)]:
         tmp = os.path.join(tmp_root, name)

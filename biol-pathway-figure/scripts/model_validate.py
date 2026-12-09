@@ -64,10 +64,16 @@ def check(model):
                             "(band_y1 of extracellular compartment).")
         for coord in ("x", "y"):
             v = n.get(coord)
+            if v is None:
+                continue  # auto-layout: build_svg.py computes positions
             if not isinstance(v, (int, float)):
-                err(errors, f"missing numeric {coord}", i)
+                err(errors, f"{coord} must be numeric or omitted (auto-layout)", i)
             elif not (0 <= v <= 1600 if coord == "x" else 0 <= v <= 1000):
                 err(errors, f"{coord}={v} outside 1600x1000 canvas", i)
+        if n.get("x") is None or n.get("y") is None:
+            if not n.get("compartment"):
+                err(errors, "entity without coordinates must set 'compartment' "
+                            "(id of a declared compartment) for auto-layout", i)
         ev = n.get("evidence") or {}
         if not (ev.get("locator") and ev.get("quote")):
             err(errors, "entity lacks evidence.locator and/or evidence.quote "
@@ -126,6 +132,44 @@ def check(model):
     if len(ents) > MAX_NODES_SINGLE_PANEL:
         warnings.append(f"{len(ents)} entities exceed {MAX_NODES_SINGLE_PANEL}: split into "
                         "panels A/B or prune to task-required elements.")
+
+    # ---- overlap detection for agent-supplied coordinates ---------------------------
+    placed = [n for n in ents if n.get("x") is not None and n.get("y") is not None]
+    for i in range(len(placed)):
+        for j in range(i + 1, len(placed)):
+            a, b = placed[i], placed[j]
+            ax, ay = float(a["x"]), float(a["y"])
+            bx, by = float(b["x"]), float(b["y"])
+            aw = float(a.get("width", 150)); ah = float(a.get("height", 56))
+            bw = float(b.get("width", 150)); bh = float(b.get("height", 56))
+            if abs(ax - bx) < (aw + bw) / 2 - 10 and abs(ay - by) < (ah + bh) / 2 - 8:
+                warnings.append(f"nodes '{a.get('id')}' and '{b.get('id')}' overlap "
+                                f"({ax},{ay}) vs ({bx},{by}): move them apart or omit "
+                                "coordinates for auto-layout")
+
+    # ---- cycle check: feedback loops must be declared --------------------------------
+    import collections
+    g = collections.defaultdict(list)
+    for r in rels:
+        if r.get("source") and r.get("target") and r.get("source") != r.get("target"):
+            g[r["source"]].append(r["target"])
+    visiting, done = set(), set()
+
+    def dfs(u):
+        visiting.add(u)
+        for v in g.get(u, []):
+            if v in visiting:
+                if not any(r.get("source") == u and r.get("target") == v
+                           and r.get("feedback") for r in rels):
+                    warnings.append(f"cycle edge '{u}' -> '{v}' is not marked feedback=true")
+            elif v not in done:
+                dfs(v)
+        visiting.remove(u)
+        done.add(u)
+
+    for i in ids:
+        if i not in done:
+            dfs(i)
 
     # ---- legend consistency --------------------------------------------------------
     legend = model.get("legend") or []

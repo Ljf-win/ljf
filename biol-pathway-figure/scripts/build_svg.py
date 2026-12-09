@@ -183,6 +183,107 @@ def build_relation_legend(model):
 
 
 # ---------------------------------------------------------------------------
+def auto_layout(model):
+    """Deterministic fallback layout when the agent omits coordinates.
+
+    - Compartments without band_y0/band_y1 get stacked bands (top -> bottom),
+      heights proportional to the entity count inside each compartment.
+    - Entities without x/y are placed inside their compartment in topological
+      rows (sources before targets), left -> right, max 4 per row, centered.
+    - Entities are clamped inside their band; receptors are pinned to the
+      membrane band when a compartment named *membrane* exists.
+    Mutates the model in place and returns a list of layout notes."""
+    notes = []
+    entities = model.get("entities", [])
+    relations = model.get("relations", [])
+    comps = model.get("compartments", [])
+    comp_by_id = {c.get("id"): c for c in comps if c.get("id")}
+
+    # assign compartments to entities when omitted (default: cytoplasm)
+    for n in entities:
+        if n.get("compartment") and not n.get("y"):
+            pass
+        elif n.get("type") == "receptor":
+            membrane = next((c for c in comps if "membrane" in (c.get("name") or "").lower()), None)
+            if membrane:
+                n.setdefault("compartment", membrane.get("id"))
+        if not n.get("compartment"):
+            cyto = next((c for c in comps if (c.get("name") or "").lower() in
+                         ("cytoplasm", "cytosol", "intracellular")), None)
+            n.setdefault("compartment", (cyto or comps[-1] if comps else {}).get("id"))
+
+    # default bands for compartments missing them (stacked top->bottom)
+    missing_bands = [c for c in comps
+                     if c.get("band_y0") is None or c.get("band_y1") is None]
+    if missing_bands:
+        top = 40
+        available = 920 - top
+        counts = {}
+        for c in missing_bands:
+            counts[c.get("id")] = sum(
+                1 for n in entities if n.get("compartment") == c.get("id")) + 1
+        total = sum(counts.values()) or 1
+        y = top
+        for c in missing_bands:
+            h = max(90, available * counts.get(c.get("id"), 1) / total)
+            c["band_y0"] = y
+            c["band_y1"] = min(y + h, 960)
+            y = c["band_y1"]
+            notes.append(f"auto band {c.get('id')}: y {c['band_y0']}..{c['band_y1']}")
+
+    # topological rank (longest path from any source) decides the ROW;
+    # nodes of the same rank in one compartment share a row, spread in columns
+    ids = [n.get("id") for n in entities if n.get("id")]
+    indeg = {i: 0 for i in ids}
+    adj = {i: [] for i in ids}
+    for r in relations:
+        s, t = r.get("source"), r.get("target")
+        if s in adj and t in adj and s != t:
+            adj[s].append(t)
+            indeg[t] = indeg.get(t, 0) + 1
+    from collections import deque
+    q = deque(sorted(i for i in ids if indeg.get(i, 0) == 0))
+    rank = {i: 0 for i in ids}
+    while q:
+        u = q.popleft()
+        for v in sorted(adj.get(u, [])):
+            rank[v] = max(rank.get(v, 0), rank.get(u, 0) + 1)
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+    for i in ids:
+        rank.setdefault(i, 0)
+
+    # place per compartment, one row per rank present in that compartment
+    by_comp = {}
+    for n in entities:
+        cid = n.get("compartment")
+        if n.get("x") is None or n.get("y") is None:
+            by_comp.setdefault(cid, []).append(n)
+    for cid, group in by_comp.items():
+        comp = comp_by_id.get(cid) or {}
+        y0 = float(comp.get("band_y0", 40))
+        y1 = float(comp.get("band_y1", 960))
+        if y0 > y1:
+            y0, y1 = y1, y0
+        rows = {}
+        for n in group:
+            rows.setdefault(rank.get(n.get("id"), 0), []).append(n)
+        ranks = sorted(rows)
+        row_h = (y1 - y0 - 40) / max(1, len(ranks))
+        for ri, rk in enumerate(ranks):
+            row_nodes = rows[rk]
+            cy = y0 + 30 + row_h * ri + row_h / 2
+            for col, n in enumerate(row_nodes):
+                cx = CANVAS_W / (len(row_nodes) + 1) * (col + 1)
+                if n.get("type") == "receptor" and "membrane" in (comp.get("name") or "").lower():
+                    cy = y0 + 14
+                n["x"] = round(cx)
+                n["y"] = round(min(max(cy, y0 + 16), y1 - 16))
+                notes.append(f"auto pos {n.get('id')} rank={rk}: ({n['x']},{n['y']})")
+    return notes
+
+
 def build(args):
     with open(args.model, "r", encoding="utf-8-sig") as f:
         model = json.load(f)
@@ -192,6 +293,9 @@ def build(args):
     compartments = model.get("compartments", [])
     node_by_id = {n.get("id"): n for n in entities if n.get("id")}
     meta = model.get("meta", {})
+
+    layout_notes = auto_layout(model)
+    meta.setdefault("layout_notes", layout_notes)
 
     svg_parts = []
     svg_parts.append(

@@ -20,6 +20,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_svg import auto_layout  # noqa: E402  (same layout as the SVG builder)
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -249,6 +252,8 @@ def main():
         return 2
     with open(args.model, "r", encoding="utf-8-sig") as f:
         model = json.load(f)
+    if "chart_type" not in model:
+        auto_layout(model)  # fill missing coordinates exactly like build_svg.py
     os.makedirs(args.outdir, exist_ok=True)
     figtype = args.type
     if figtype == "auto":
