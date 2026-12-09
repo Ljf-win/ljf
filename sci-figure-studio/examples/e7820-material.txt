@@ -1,0 +1,39 @@
+示例材料（示意，非正式案例材料）
+来源：Hülskamp MD, Kronenberg D, Stange R. The small-molecule protein ligand
+interface stabiliser E7820 induces differential cell line specific responses of
+integrin α2 expression. BMC Cancer. 2021;21:571.
+doi:10.1186/s12885-021-08301-w。CC BY 4.0。以下为原文逐字摘录（仅合并 PDF
+双栏断行，未改词）：
+
+--- 摘录 1（Abstract, Background）
+The process of E7820 induced CAPERα degradation and the resultant
+transcriptional down regulation of integrin α2 expression has previously been
+described for a variety of different cell lines and been made responsible for
+E7820's antiangiogenic activity.
+
+--- 摘录 2（Background）
+E7820 acts as a "molecular glue" by stabilising the formation of a complex
+between co-activator of activating protein 1 and oestrogen receptors (CAPERα)
+and DDB-1 and cullin-4 associated factor 15 (DCAF15), resulting in the increased
+proteasomal degradation of the former [12].
+
+--- 摘录 3（Fig. 1 caption）
+Interactions of CAPERα with DCAF15 mediated by E7820 via a molecular glue
+mechanism leads to polyubiquitinylation (ubi) of the former by cullin-RING
+ubiquitin ligase 4 (CRL4) and subsequent proteasomal degradation [12, 13].
+
+--- 摘录 4（Fig. 1 caption）
+This impedes the interaction between CAPERα and activator protein-1 (AP-1) as
+well as estrogen receptor (ER) [14], both of which represent plausible links to
+the regulation of integrin α2 expression [15, 16].
+
+--- 摘录 5（Results）
+Here we present the first data showing that E7820 can increase integrin α2
+expression in the pre-osteoblast MC3T3 cell line whilst also reproducing
+canonical E7820 activity in HUVECs.
+
+--- 摘录 6（Results）
+We show that the aberrant activity of E7820 in MC3T3 cells is likely due to
+differential activity of CAPERα at the integrin α2 promoter, rather than due to
+differential CAPERα degradation or differential expression of CAPERα
+spliceforms.
