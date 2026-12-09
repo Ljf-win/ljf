@@ -59,14 +59,47 @@ def run(cmd, timeout=120):
 
 
 def parse_pdf(path: str) -> dict:
-    out = {"kind": "pdf", "pages": [], "n_pages": 0, "captions": []}
-    pdftotext = shutil.which("pdftotext")
-    if pdftotext:
-        code, raw, err = run([pdftotext, "-layout", path, "-"])
-        if code == 0:
+    out = {"kind": "pdf", "pages": [], "n_pages": 0, "captions": [],
+           "extractor": None}
+
+    def _pages_from(text):
+        pages = [p for p in PAGE_RE.split(text) if p.strip()]
+        return pages or ([text] if text.strip() else [])
+
+    # extraction chain: pdftotext -> mutool -> pypdf -> pymupdf(fitz) -> raw
+    extractors = []
+    if shutil.which("pdftotext"):
+        extractors.append(("pdftotext", lambda: run(["pdftotext", "-layout", path, "-"])))
+    if shutil.which("mutool"):
+        extractors.append(("mutool", lambda: run(["mutool", "draw", "-F", "txt", "-o", "-", path])))
+    for name, fn in extractors:
+        code, raw, err = fn()
+        if code == 0 and raw.strip():
             text = raw.decode("utf-8", "replace")
-            out["pages"] = [p for p in PAGE_RE.split(text) if p.strip()] or ([text] if text.strip() else [])
+            out["pages"] = _pages_from(text)
             out["n_pages"] = len(out["pages"])
+            out["extractor"] = name
+            break
+    if not out["pages"]:
+        for mod in ("pypdf", "fitz"):
+            try:
+                m = __import__(mod)
+            except Exception:
+                continue
+            try:
+                if mod == "pypdf":
+                    reader = m.PdfReader(path)
+                    text = "\n\f".join((pg.extract_text() or "") for pg in reader.pages)
+                else:
+                    doc = m.open(path)
+                    text = "\n\f".join((pg.get_text() or "") for pg in doc)
+            except Exception:
+                text = ""
+            if text.strip():
+                out["pages"] = _pages_from(text)
+                out["n_pages"] = len(out["pages"])
+                out["extractor"] = mod
+                break
     if not out["pages"]:
         try:
             # last resort: read as plain text (handles text-only "pdf" stubs)
@@ -75,6 +108,7 @@ def parse_pdf(path: str) -> dict:
             if content.strip():
                 out["pages"] = [content]
                 out["n_pages"] = 1
+                out["extractor"] = "raw"
         except Exception:
             pass
     if not out["pages"]:
