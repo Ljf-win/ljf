@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "case_id": "MINIMAL-SYNTHETIC-EXAMPLE",
+    "kind": "graphical_abstract",
+    "operation": "create",
+    "canvas_px": [1600, 900],
+    "canvas_mm": [240, 135],
+    "title": "MINIMAL SYNTHETIC EXAMPLE — NOT A FORMAL CASE",
+    "version": "example-1.0",
+    "require_four_part": true,
+    "human_confirmation": "not_performed"
+  },
+  "narrative": {
+    "question": {
+      "text": "Does the example treatment change response in synthetic cells?",
+      "source": {"file": "minimal_source.md", "section": "Question", "quote": "The example asks whether an example treatment changes response in synthetic cells."}
+    },
+    "method": {
+      "text": "Treat synthetic cells and measure response.",
+      "source": {"file": "minimal_source.md", "section": "Method", "quote": "Synthetic cells receive the example treatment, and response is then measured."}
+    },
+    "results": {
+      "text": "Control 2.0; Treatment 5.0 example units.",
+      "source": {"file": "minimal_data.csv", "record": "rows 2-3, column response", "quote": "Control,2.0; Treatment,5.0"}
+    },
+    "conclusion": {
+      "text": "The treatment group is higher only within this synthetic example.",
+      "source": {"file": "minimal_source.md", "section": "Conclusion and limits", "quote": "Within this synthetic example, the treatment group shows a higher response."}
+    }
+  },
+  "panels": [
+    {"id": "question", "title": "1  QUESTION", "stage": "question", "rect": [30, 120, 350, 650], "source": {"file": "minimal_source.md", "section": "Question", "quote": "The example asks whether an example treatment changes response in synthetic cells."}},
+    {"id": "method", "title": "2  METHOD", "stage": "method", "rect": [420, 120, 350, 650], "source": {"file": "minimal_source.md", "section": "Method", "quote": "Synthetic cells receive the example treatment, and response is then measured."}},
+    {"id": "results", "title": "3  RESULTS", "stage": "results", "rect": [810, 120, 350, 650], "source": {"file": "minimal_data.csv", "record": "rows 2-3", "quote": "Control,2.0; Treatment,5.0"}},
+    {"id": "conclusion", "title": "4  CONCLUSION", "stage": "conclusion", "rect": [1200, 120, 350, 650], "source": {"file": "minimal_source.md", "section": "Conclusion and limits", "quote": "Within this synthetic example, the treatment group shows a higher response."}}
+  ],
+  "entities": [
+    {"id": "cells", "panel": "question", "label": "Synthetic cells", "shape": "cell", "rect": [90, 300, 230, 170], "fill": "#E8F3FA", "stroke": "#0072B2", "font_size": 25, "source": {"file": "minimal_source.md", "section": "Question", "quote": "synthetic cells"}},
+    {"id": "treatment", "panel": "method", "label": "Example treatment", "shape": "roundrect", "rect": [480, 310, 230, 130], "fill": "#EAF6F1", "stroke": "#009E73", "font_size": 25, "note": "then measure response", "source": {"file": "minimal_source.md", "section": "Method", "quote": "Synthetic cells receive the example treatment, and response is then measured."}},
+    {"id": "response", "panel": "results", "label": "Response", "shape": "roundrect", "rect": [870, 240, 230, 100], "fill": "#FFF3E6", "stroke": "#D55E00", "font_size": 25, "source": {"file": "minimal_data.csv", "record": "column response", "quote": "group,response"}},
+    {"id": "takeaway", "panel": "conclusion", "label": "Higher response\n5.0 vs 2.0", "shape": "roundrect", "rect": [1260, 290, 240, 170], "fill": "#F3ECF7", "stroke": "#6E56A3", "text_color": "#33254A", "font_size": 28, "uncertain": true, "source": {"file": "minimal_source.md", "section": "Conclusion and limits", "quote": "Within this synthetic example, the treatment group shows a higher response."}}
+  ],
+  "relations": [
+    {"id": "r1", "from": "cells", "to": "treatment", "kind": "arrow", "label": "tested in", "color": "#0072B2", "width": 3, "source": {"file": "minimal_source.md", "section": "Method", "quote": "Synthetic cells receive the example treatment"}},
+    {"id": "r2", "from": "treatment", "to": "response", "kind": "arrow", "label": "measured", "color": "#009E73", "width": 3, "source": {"file": "minimal_source.md", "section": "Method", "quote": "response is then measured"}},
+    {"id": "r3", "from": "response", "to": "takeaway", "kind": "arrow", "label": "supports", "color": "#D55E00", "width": 3, "source": {"file": "minimal_source.md", "section": "Conclusion and limits", "quote": "the treatment group shows a higher response"}}
+  ],
+  "charts": [
+    {
+      "id": "response-chart", "type": "bar", "rect": [850, 405, 280, 290],
+      "title": "Synthetic response", "x": ["Control", "Treatment"],
+      "series": [{"name": "Response", "values": [2.0, 5.0], "color": "#D55E00", "column": "response"}],
+      "x_label": "Group", "y_label": "Response (example units)", "unit": "example units",
+      "show_values": true, "csv": "minimal_data.csv", "x_column": "group",
+      "data_sha256": "b98089659e2b4da1ce0287f3a983bf40c5ccc673416485d0329d0da3aa0e4096",
+      "source": {"file": "minimal_data.csv", "record": "rows 2-3, columns group and response", "quote": "Control,2.0; Treatment,5.0"}
+    }
+  ],
+  "texts": [
+    {"id": "title", "xy": [800, 62], "content": "MINIMAL SYNTHETIC EXAMPLE — NOT A FORMAL CASE", "role": "title", "font_size": 34, "color": "#17202A", "align": "center", "width": 1480, "source": {"file": "minimal_source.md", "section": "title", "quote": "MINIMAL SYNTHETIC EXAMPLE — NOT A FORMAL CASE"}},
+    {"id": "scope", "xy": [800, 830], "content": "Example only: biological efficacy and generalization are not evaluated.", "role": "takeaway", "font_size": 25, "color": "#7A3E00", "align": "center", "width": 1400, "source": {"file": "minimal_source.md", "section": "Conclusion and limits", "quote": "Biological efficacy and generalization are not evaluated."}}
+  ],
+  "legend": [
+    {"label": "Example response", "color": "#D55E00", "kind": "swatch"}
+  ],
+  "uncertainty": [
+    {"element": "takeaway", "issue": "This is synthetic example content, not biological evidence.", "disposition": "Keep the example-only scope label; do not generalize."}
+  ]
+}

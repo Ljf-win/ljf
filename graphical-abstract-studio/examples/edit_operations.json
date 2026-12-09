@@ -1,0 +1,14 @@
+{
+  "operations": [
+    {
+      "op": "set_text",
+      "id": "text-title-title",
+      "value": "MINIMAL SYNTHETIC EXAMPLE — EDITED LABEL",
+      "source": {
+        "file": "minimal_source.md",
+        "section": "Question",
+        "quote": "The example asks whether an example treatment changes response in synthetic cells."
+      }
+    }
+  ]
+}
