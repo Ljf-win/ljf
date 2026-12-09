@@ -1,0 +1,21 @@
+{
+  "example_status": "ILLUSTRATIVE OUTPUT SHAPE ONLY — not a run log, official case, whiteboard, score, or visual approval.",
+  "case_id": "SYNTHETIC-CHART-001",
+  "status": "partial",
+  "artifacts": [
+    {"path": "figure.svg", "role": "editable vector source"},
+    {"path": "figure.png", "role": "rendered raster export"},
+    {"path": "figure.pdf", "role": "vector PDF export"},
+    {"path": "figure_pdf_preview.png", "role": "real rendered PDF-page preview"},
+    {"path": "mapping.json", "role": "bidirectional source-cell to mark mapping"},
+    {"path": "source_map.md", "role": "human-readable mapping table"},
+    {"path": "plot_chart.py", "role": "delivered reproduction entry point"}
+  ],
+  "sources": [
+    {"source_id": "S1", "path": "synthetic://grouped-response.csv", "kind": "synthetic", "version": "invented example v1"}
+  ],
+  "uncertainties": [],
+  "errors": ["Visual review remains open until the actual final previews are inspected."],
+  "pending_human": ["Inspect the actual PNG and PDF-page preview, record review.json, then run verify."],
+  "note": "The command sequence in SKILL.md generates the real files and hashes. This static JSON intentionally omits run-specific timestamps and hashes."
+}

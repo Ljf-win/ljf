@@ -1,0 +1,18 @@
+{
+  "example_status": "SYNTHETIC EDIT EXAMPLE — not an official case or result.",
+  "changes": [
+    {
+      "element_id": "title-P1",
+      "operation": "update",
+      "text": "Edited synthetic title",
+      "reason": "Demonstrate a source-preserving presentation/text edit on the bundled synthetic chart.",
+      "source_locators": [
+        {
+          "source_id": "S1",
+          "locator": "synthetic edit request",
+          "quote": "Edited synthetic title"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "notice": "Reusable visual starting points only. Actual task requirements and available fonts override these values; no preset claims journal compliance.",
+  "presets": {
+    "journal_color": {
+      "font_size": 8,
+      "title_size": 9,
+      "line_width": 1.2,
+      "axis_width": 0.75,
+      "error_width": 0.75,
+      "error_cap": 3,
+      "colors": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#56B4E9", "#E69F00"],
+      "noncolor_cues": true,
+      "grid": false,
+      "legend": true,
+      "background": "#FFFFFF"
+    },
+    "journal_monochrome": {
+      "font_size": 8,
+      "title_size": 9,
+      "line_width": 1.2,
+      "axis_width": 0.75,
+      "colors": ["#000000", "#555555", "#888888", "#BBBBBB"],
+      "markers": ["o", "s", "^", "D"],
+      "dashes": ["solid", "dashed", "dotted", "dashdot"],
+      "hatches": ["", "//", "\\\\", ".."],
+      "noncolor_cues": true,
+      "grid": false,
+      "background": "#FFFFFF"
+    },
+    "presentation": {
+      "font_size": 15,
+      "title_size": 17,
+      "line_width": 2,
+      "axis_width": 1.2,
+      "error_width": 1.2,
+      "error_cap": 5,
+      "marker_size": 7,
+      "panel_label_size": 18,
+      "colors": ["#0072B2", "#D55E00", "#009E73", "#CC79A7"],
+      "noncolor_cues": true,
+      "grid": false,
+      "background": "#FFFFFF"
+    }
+  },
+  "font_fallback_source": "Locally installed system/Matplotlib fonts; resolved actual files are recorded at runtime. Noto CJK and DejaVu are not bundled in this text-only Skill."
+}
