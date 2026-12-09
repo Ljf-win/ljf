@@ -1,0 +1,174 @@
+{
+  "_comment": "示例模型（示意，非正式案例结果）。引文取自 examples/e7820-material.txt 逐字摘录，仅合并 PDF 断行。本示例刻意保留一个方向未明的关系（MC3T3 中 E7820 与 integrin α2 的关系），演示'方向未明如实画未明'规则。",
+  "title": "E7820 mechanism of action",
+  "figure_label": "Example figure (illustrative)",
+  "canvas_width": 900,
+  "export_preset": "generic",
+  "entities": [
+    {
+      "id": "E7820",
+      "label": "E7820",
+      "type": "small molecule (SPLINT)",
+      "evidence": {
+        "quote": "The aromatic sulphonamide E7820 (N-(3-Cyano-4-methyl-1H-indol-7-yl)-3-cyanobenzene-sulfonamide)",
+        "locator": "Hülskamp et al. 2021, Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    },
+    {
+      "id": "CAPERa",
+      "label": "CAPERα",
+      "type": "co-activator",
+      "evidence": {
+        "quote": "co-activator of activating protein 1 and oestrogen receptors (CAPERα)",
+        "locator": "Hülskamp et al. 2021, Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    },
+    {
+      "id": "DCAF15",
+      "label": "DCAF15",
+      "type": "adaptor protein",
+      "evidence": {
+        "quote": "In this process, DCAF15 serves as an adaptor",
+        "locator": "Hülskamp et al. 2021, Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    },
+    {
+      "id": "DDB1",
+      "label": "DDB-1",
+      "type": "complex component",
+      "evidence": {
+        "quote": "a complex between co-activator of activating protein 1 and oestrogen receptors (CAPERα) and DDB-1 and cullin-4 associated factor 15 (DCAF15)",
+        "locator": "Hülskamp et al. 2021, Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    },
+    {
+      "id": "CRL4",
+      "label": "CRL4",
+      "type": "cullin-RING ubiquitin ligase 4",
+      "evidence": {
+        "quote": "cullin-RING ubiquitin ligase 4 (CRL4)",
+        "locator": "Hülskamp et al. 2021, Fig. 1 caption",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    },
+    {
+      "id": "ITGA2",
+      "label": "integrin α2",
+      "type": "gene",
+      "evidence": {
+        "quote": "transcriptional down regulation of integrin α2 expression",
+        "locator": "Hülskamp et al. 2021, Abstract Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "from": "E7820",
+      "to": "CAPERa",
+      "type": "indirect",
+      "direction": "A_to_B",
+      "label": "degradation",
+      "direct": false,
+      "evidence": {
+        "quote": "The process of E7820 induced CAPERα degradation",
+        "locator": "Hülskamp et al. 2021, Abstract Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      },
+      "review": {
+        "negation_checked": true,
+        "semantic_note": "E7820 诱导 CAPERα 降解（经分子胶复合物），属药物-靶标效应；因果层级：诱导，直接边，但机制经由复合物，故用 indirect 虚线并保留 label"
+      }
+    },
+    {
+      "id": "r2",
+      "from": "CAPERa",
+      "to": "ITGA2",
+      "type": "inhibits",
+      "direction": "A_to_B",
+      "evidence": {
+        "quote": "the resultant transcriptional down regulation of integrin α2 expression has previously been described for a variety of different cell lines",
+        "locator": "Hülskamp et al. 2021, Abstract Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      },
+      "review": {
+        "negation_checked": true,
+        "semantic_note": "CAPERα 降解 → integrin α2 转录下调（'a variety of different cell lines' 的既往描述）；注意 MC3T3 细胞方向相反（见 uncertainty）"
+      }
+    },
+    {
+      "id": "r3",
+      "from": "CAPERa",
+      "to": "DCAF15",
+      "type": "binds",
+      "direction": "A_to_B",
+      "evidence": {
+        "quote": "Interactions of CAPERα with DCAF15 mediated by E7820 via a molecular glue mechanism",
+        "locator": "Hülskamp et al. 2021, Fig. 1 caption",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      },
+      "review": {
+        "negation_checked": true,
+        "semantic_note": "结合关系无方向陈述，binds；E7820 是介导者，不画 E7820→DCAF15 的因果边（引文只说 mediated by）"
+      }
+    },
+    {
+      "id": "r4",
+      "from": "DCAF15",
+      "to": "CAPERa",
+      "type": "modifies",
+      "direction": "A_to_B",
+      "label": "polyubiquitinylation",
+      "evidence": {
+        "quote": "leads to polyubiquitinylation (ubi) of the former by cullin-RING ubiquitin ligase 4 (CRL4) and subsequent proteasomal degradation [12, 13]",
+        "locator": "Hülskamp et al. 2021, Fig. 1 caption",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      },
+      "review": {
+        "negation_checked": true,
+        "semantic_note": "执行泛素化的是 CRL4，DCAF15 是 adaptor；from 取 CRL4 更精确，此处按引文主语结构记录并把 CRL4 的 adaptor 关系写入语义说明"
+      }
+    },
+    {
+      "id": "r5",
+      "from": "E7820",
+      "to": "ITGA2",
+      "type": "indirect",
+      "direction": "unknown",
+      "direct": false,
+      "evidence": {
+        "quote": "E7820 can increase integrin α2 expression in the pre-osteoblast MC3T3 cell line whilst also reproducing canonical E7820 activity in HUVECs",
+        "locator": "Hülskamp et al. 2021, Results",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      },
+      "review": {
+        "negation_checked": true,
+        "semantic_note": "MC3T3 中方向与 canonical 相反（增加表达），且机制是 CAPERα 在启动子处的活性差异；方向按细胞系而异，图上如实画 unknown（虚线+?），不猜"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "glue_complex",
+      "label": "E7820-stabilised complex",
+      "members": ["CAPERa", "DDB1", "DCAF15"],
+      "evidence": {
+        "quote": "E7820 acts as a \"molecular glue\" by stabilising the formation of a complex between co-activator of activating protein 1 and oestrogen receptors (CAPERα) and DDB-1 and cullin-4 associated factor 15 (DCAF15)",
+        "locator": "Hülskamp et al. 2021, Background",
+        "source": "doi:10.1186/s12885-021-08301-w"
+      }
+    }
+  ],
+  "legend_extra": [
+    {"key": "cell-line context", "meaning": "canonical pathway holds in HUVECs; MC3T3 shows opposite effect (see unknown edge)"}
+  ],
+  "uncertainty": [
+    "E7820→integrin α2 的方向在 MC3T3 与 HUVECs 相反；图上以 unknown 方向如实呈现，未按任一细胞系猜测",
+    "r4 的 from/to 依引文主语取 DCAF15，但执行泛素化的是 CRL4；二者为 adaptor 关系，未把 CRL4 画成独立作用边（引文无 CRL4→CAPERα 的直接作用句）"
+  ]
+}
