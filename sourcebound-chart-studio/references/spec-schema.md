@@ -21,7 +21,6 @@ This file defines `chart_spec.json`. It contains an interface specification only
 An actual source record needs `source_id`, absolute `path`, `kind` and `sha256`. `kind` is normally `table`, `pdf`, `image`, `svg`, or `text`. Only the bundled interface example may use `kind:"synthetic"` and a `synthetic:` URI. Do not mark an actual case source synthetic.
 
 A table has `table_id`, `source_id`, `locator`, `columns` and `rows`. For XLSX with multiple sheets, add `sheet:"Actual sheet name"`. For actual CSV/TSV/XLSX, `chartkit.py freeze-table` can mechanically generate this structure and source hash; its normalized field names are printed for review. Supply reviewed units with repeated `--unit FIELD=UNIT`. Any remaining `REVIEW_REQUIRED` unit deliberately blocks `build`. Each column needs:
-
 ```json
 {"name":"response", "source_column":"C", "label":"Response", "unit":"nM"}
 ```
@@ -73,7 +72,7 @@ Supported `kind` values:
 | `box`, `violin` | `y_field` | optional `x_field`; raw observations are retained |
 | `histogram` | `y_field` | `bins`; raw observations are retained |
 
-A panel needs `panel_id`, `kind`, `x`, `y` and `series`. Axis objects support `label`, `unit`, `scale` (`linear`, `log`, `band`, `categorical`) and optional `domain`. Numeric/log domains are `[min,max]`; band domains give exact source category order. Log values and error endpoints must be positive. Values or error endpoints outside an explicit domain are rejected rather than silently clipped. Do not change linear/log scale or units without task support and a change record.
+A panel needs `panel_id`, `kind`, `x`, `y` and `series`. Axis objects support `label`, `unit`, `unit_label`, `scale` (`linear`, `log`, `band`, `categorical`) and optional `domain`. `unit` is the canonical reviewed unit; the label must contain `unit` literally. For localized displays, add `unit_label:"任意单位"` when the label contains that display text instead (for example label `合成响应（任意单位）` with `unit:"a.u."`); the mapping still records the canonical unit. Numeric/log domains are `[min,max]`; band domains give exact source category order. Log values and error endpoints must be positive. Values or error endpoints outside an explicit domain are rejected rather than silently clipped. Do not change linear/log scale or units without task support and a change record.
 
 Example series:
 

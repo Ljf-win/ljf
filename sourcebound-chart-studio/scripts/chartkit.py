@@ -168,6 +168,16 @@ def initial_result(case_id, contract):
     return result
 
 
+def flatten_errors(errors):
+    out=[]
+    for e in errors or []:
+        if isinstance(e,str): out.append(e)
+        elif isinstance(e,dict):
+            out.append(": ".join(str(e.get(k)) for k in ("stage","type","message","error","path") if e.get(k)) or json.dumps(e,ensure_ascii=False))
+        else: out.append(str(e))
+    return out
+
+
 def merge_result(output, case_id, contract, **updates):
     path = Path(output) / "result.json"
     if path.is_file():
@@ -180,6 +190,7 @@ def merge_result(output, case_id, contract, **updates):
     # Reassert required original fields without discarding useful runtime additions.
     for k, v in initial_result(case_id, contract).items():
         old.setdefault(k, v)
+    if "errors" in updates: updates["errors"]=flatten_errors(updates["errors"])
     old.update(updates)
     old["case_id"] = case_id
     old.setdefault("runtime", {})["updated_at"] = now()
@@ -313,7 +324,7 @@ def cmd_init(args):
                 item["note"] = "Large file: inspect selectively; do not load indiscriminately."
             inventory.append(item)
         except Exception as exc:
-            errors.append({"path": str(p), "error": str(exc)})
+            errors.append(f"cannot stat {p}: {type(exc).__name__}: {exc}")
     task = read_task(input_dir)
     (work / "task.snapshot.md").write_text(task, encoding="utf-8")
     env = environment_report(input_dir, work)
@@ -496,8 +507,11 @@ def validate_spec(spec):
             if axis == "y" and not a.get("label") and kind not in {"heatmap", "histogram"}:
                 warnings.append(f"{pid}: y-axis label is empty")
             unit=a.get("unit")
-            if unit and unit!="unitless" and unit not in str(a.get("label", "")):
-                errors.append(f"{pid}: {axis}-axis unit {unit!r} must appear literally in its label")
+            if unit and unit!="unitless":
+                label=str(a.get("label",""))
+                unit_label=str(a.get("unit_label",""))
+                if unit not in label and unit_label not in label:
+                    errors.append(f"{pid}: {axis}-axis unit {unit!r} must appear literally in its label (or via unit_label)")
             if not a.get("source_locators"):
                 warnings.append(f"{pid}: add {axis}.source_locators for the axis label/unit/scale evidence")
             if a.get("scale") == "log" and a.get("domain") and min(a["domain"]) <= 0:
@@ -1047,9 +1061,19 @@ def draw_chart(spec, model, work):
         "savefig.transparent": bool(style.get("transparent", False)),
         "axes.unicode_minus": False, "figure.dpi": 100,
     })
-    # Resolve fonts explicitly and record fallbacks actually present.
+    # Resolve fonts explicitly and record fallbacks actually present. Matplotlib 3.x performs
+    # per-glyph fallback only when font.family is an explicit list of real family names, so the
+    # resolved list is passed directly instead of relying on the generic sans-serif indirection.
     available = {f.name for f in font_manager.fontManager.ttflist}
-    resolved_fonts = [f for f in style["font_family"] if f in available or f == "sans-serif"]
+    resolved_fonts = []
+    for fam in style["font_family"]:
+        if fam in {"sans-serif", "serif", "monospace"} or fam in resolved_fonts:
+            continue
+        if fam in available: resolved_fonts.append(fam)
+    if "DejaVu Sans" in available and "DejaVu Sans" not in resolved_fonts:
+        resolved_fonts.append("DejaVu Sans")
+    if not resolved_fonts: resolved_fonts = ["DejaVu Sans"]
+    plt.rcParams.update({"font.family": resolved_fonts, "font.sans-serif": resolved_fonts})
     font_coverage = audit_font_coverage(spec, style)
     requirements = spec.get("requirements", {})
     width = float(requirements.get("width_in", 7.0)); height = float(requirements.get("height_in", 4.5))
@@ -1318,9 +1342,21 @@ def save_figure(fig, stem, output, requirements):
     return written
 
 
+def register_svg_namespaces():
+    """Stable conventional prefixes keep re-serialized SVG namespaces recognizable."""
+    for pfx, uri in [("", "http://www.w3.org/2000/svg"),
+                     ("xlink", "http://www.w3.org/1999/xlink"),
+                     ("inkscape", "http://www.inkscape.org/namespaces/inkscape"),
+                     ("sodipodi", "http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd"),
+                     ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+                     ("dc", "http://purl.org/dc/elements/1.1/"),
+                     ("cc", "http://creativecommons.org/ns#")]:
+        ET.register_namespace(pfx, uri)
+
+
 def add_svg_provenance(svg_path, spec, model, draw_info):
     """Attach stable evidence attributes without altering visible SVG geometry."""
-    ET.register_namespace("", SVG_NS)
+    register_svg_namespaces()
     tree = ET.parse(svg_path)
     root = tree.getroot()
     ns = {"s": SVG_NS}
@@ -2131,6 +2167,7 @@ def cmd_edit_svg(args):
     if not before.is_file(): raise ChartError(f"Original SVG not found: {before}")
     if before.resolve()==after.resolve(): raise ChartError("Never overwrite the original input; choose another output path")
     changes=load(args.changes)
+    register_svg_namespaces()
     tree=ET.parse(before); root=tree.getroot()
     byid={e.get("id"):e for e in root.iter() if e.get("id")}
     allowed_text={"text","font-size","font-family","fill","stroke","stroke-width","opacity","transform","style","x","y"}

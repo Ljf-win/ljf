@@ -28,7 +28,7 @@ def build(spec, root, name):
     code=chartkit.main(["build","--spec",str(spec_path),"--output",str(out),"--work",str(work)])
     result=chartkit.load(out/"result.json")
     # Without a real visual inspection, only the visual-review gate may remain open.
-    unexpected=[e for e in result.get("errors",[]) if not e.startswith("Visual review missing")]
+    unexpected=[e for e in result.get("errors",[]) if not (isinstance(e,str) and e.startswith("Visual review missing"))]
     assert not unexpected,(name,unexpected)
     assert code==2 and result["status"]=="partial",(name,code,result["status"])
     assert (out/"figure.svg").is_file(),name
@@ -113,6 +113,7 @@ def main():
 
         cjk=base_spec();panel=cjk["panels"][0]
         panel["title"]="合成响应（仅接口示例）";panel["x"]["label"]="合成组别";panel["y"]["label"]="合成响应（任意单位）"
+        panel["y"]["unit_label"]="任意单位"
         panel["series"][0]["label"]="合成对照组";panel["series"][1]["label"]="合成处理组"
         coverage=None
         try:

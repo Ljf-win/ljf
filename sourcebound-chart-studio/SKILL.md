@@ -53,7 +53,7 @@ python3 /skills/weekly-skill/scripts/chartkit.py freeze-table \
 
 Use the actual normalized field names printed by the command, `--sheet` for multi-sheet workbooks, and one reviewed `--unit FIELD=UNIT` per column. The command preserves raw literals, typed values, missing states, source rows/columns and hashes. It deliberately does not infer units, chart type or series. Any `REVIEW_REQUIRED` unit blocks building; resolve the corresponding uncertainty only after reviewing evidence. Add panels/series and task constraints to the resulting spec. PDFs/images still require evidence-guided transcription with page/region locators.
 
-Retain source table headings, footnotes, multipliers, category order, series labels, units, error definitions, sample size and significance definitions. Add source locators for axes, series, legends and annotations as well as cells. Copy gene/protein/species/compound names verbatim. Do not choose statistical methods, recompute SD/SEM/CI or invent significance. Box/violin/histogram aggregation is descriptive display of supplied raw observations only.
+Retain source table headings, footnotes, multipliers, category order, series labels, units, error definitions, sample size and significance definitions. Add source locators for axes, series, legends and annotations as well as cells. Axis labels must contain the reviewed unit literally; for localized displays add `unit_label` (for example label `合成响应（任意单位）` with `unit:"a.u."` and `unit_label:"任意单位"`). Copy gene/protein/species/compound names verbatim. Do not choose statistical methods, recompute SD/SEM/CI or invent significance. Box/violin/histogram aggregation is descriptive display of supplied raw observations only.
 
 The script generates `chart_data.json`, `mapping.json` and both indexes from this single representation:
 
@@ -80,6 +80,8 @@ The builder validates fields, units, series and scales; rereads actual tabular c
 Task requirements override [references/style_presets.json](references/style_presets.json); no preset claims journal compliance. The engine rejects missing mapped cells, non-finite values, unknown fields, duplicate legend labels/categories, out-of-domain values/error endpoints and nonpositive log-scale endpoints. It measures text bounds and tick collisions, resolves actual font files, checks visible Unicode coverage and records renderer warnings. Heatmap cells are vector quadrilaterals, not an `imshow` raster wrapper.
 
 A nonzero build exit with partial artifacts is meaningful: read `result.json` and the actual audit files. Do not claim success because a file merely exists. `--skip-source-audit` is only for an explicitly degraded reproduction when original inputs are unavailable; never use it to evade a source mismatch.
+
+If the original `output_contract` names specific artifact paths, place identical copies of the canonical `figure.*` artifacts under those names, record each copy in `result.json` evidence with the canonical hash, and point the contract fields at the copies. The canonical files remain the single source of truth and are never edited to match a filename.
 
 ## 5. Inspect real previews, then record review
 
