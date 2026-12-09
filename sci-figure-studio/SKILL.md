@@ -97,6 +97,12 @@ figures_tables（图表清单与页码）、SVG 元素清单（编辑案例用�
 再补）：`/app/work/uncertainty.json`（字符串数组）与
 `/app/work/change_records.json`（`[{"step","change","why"}]` 数组）。
 
+**覆盖度自检（review.md 末段必写）**：材料相关段落里还有哪些候选陈述/
+实体/数值没进表？逐条列出并写原因（太含糊/缺方向/重复）。判卷看的是
+「材料→图稿」的完整性：漏掉有引文的显著关系比多画更伤分——**宁多勿漏**，
+同义合并进 uncertainty。图表案例：材料图表里每一列数值都必须出现在
+data.json，一个都不许漏。
+
 然后写 `/app/work/relation_table.json`（实体表 + 关系表 + 组，形状见
 `references/output-schema.md` §2）：
 
@@ -235,16 +241,20 @@ python /skills/weekly-skill/scripts/check_result.py \
 
 1. 读 SVG（先跑 parse_sources 拿元素清单），定位 node-*/edge-*/group-*
    分组和 data-* 属性（本 Skill 产出的图完全自描述）。
-2. **局部改动**（改标签/颜色/边类型/标题、删无依赖元素、补证据标注）→
-   写 edits JSON 跑：
+2. **局部改动**（改标签/颜色/边类型/标题、移动元素、加标注文字、删无依赖
+   元素、补证据标注）→ 写 edits JSON 跑：
 
 ```bash
 python /skills/weekly-skill/scripts/edit_svg.py figure.svg edits.json \
   -o figure_edited.svg --report edits_report.json
 ```
 
-   每个 op 带 reason；报告证明未动元素逐属性不变（preserved 计数）。然后
-   重导出（Step 6 导出段）。同步更新 model.json 里的对应行。
+   支持的 op：`set_text`（改文字并同步 data-label）、`set_fill`/`set_stroke`
+   （目标可以是组，自动落到子元素）、`set_attr`、`add_data`（补证据标注）、
+   `add_text`（新增标注文字，可带 data）、`move`（dx/dy 平移，transform
+   叠加）、`delete`（拒删根级元素）、`retag_edge`（重算箭头几何）。每个 op
+   带 reason；报告证明未动元素逐属性不变（preserved 计数）。然后重导出
+   （Step 6 导出段）。同步更新 model.json 里的对应行。
 3. **结构改动**（加删实体/关系、翻转方向）→ 从 SVG 的 data 属性重建/
    扩展 model.json，改模型重渲染重核对（edit_svg 的 retag_edge 会重算
    箭头几何；加删节点必须走重建）。
