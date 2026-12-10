@@ -211,11 +211,11 @@ def main():
 
         # Contract initialization and exact custom-field retention.
         inp=root/"contract"/"input";inp.mkdir(parents=True)
-        (inp/"case.json").write_text(json.dumps({"case_id":"SYNTHETIC-CONTRACT","output_contract":{"editable_source":[],"exports":[],"custom_note":None}}),encoding="utf-8")
+        (inp/"case.json").write_text(json.dumps({"case_id":"SYNTHETIC-CONTRACT","output_contract":{"editable_source":[],"exports":[],"change_records":[],"custom_note":None}}),encoding="utf-8")
         (inp/"task.md").write_text("Synthetic contract test",encoding="utf-8")
         code=chartkit.main(["init","--input",str(inp),"--output",str(root/"contract"/"out"),"--work",str(root/"contract"/"work")])
         r=chartkit.load(root/"contract"/"out"/"result.json")
-        assert code==0 and all(k in r for k in ["editable_source","exports","custom_note"])
+        assert code==0 and all(k in r for k in ["editable_source","exports","change_records","custom_note"])
         record("output_contract","all original fields retained")
 
         # Conservative source-preserving presentation edit.
@@ -289,6 +289,8 @@ def main():
         assert len(final["evidence"])==len(generated["evidence"])+1
         assert final["evidence"][-1]["kind"]=="source_preserving_svg_edit"
         assert final["custom_note"] is None and final["editable_source"]==["figure.svg","edited.svg"]
+        assert [x.get("operation") for x in final["change_records"]]==["build",None]
+        assert final["change_records"][1]["attribute"]=="text_content"
         assert "previous_change_log" in chartkit.load(combined_out/"change_log.json")
         record("combined_build_edit_evidence","generation mappings and edit records coexist; original and edited SVGs both remain addressable")
 

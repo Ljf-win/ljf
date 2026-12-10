@@ -24,7 +24,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
 ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -256,8 +256,10 @@ def populate_contract_artifacts(result, contract, output, stem="figure"):
             put(key,exports,primary)
         elif norm in {"source_mapping","data_mapping","field_mapping","mapping_file","source_map","source_mapping_file"} and mapping:
             put(key,[mapping],mapping)
-        elif norm in {"change_record","change_records","modification_record","modification_records","change_log"} and changes:
+        elif norm in {"change_record","modification_record","change_log"} and changes:
             put(key,[changes],changes)
+        # Plural change_records/modification_records retain the actual structured records
+        # produced by build/finalize-edit; do not replace them with a log-file path.
     return result
 
 
@@ -1889,6 +1891,15 @@ def cmd_build(args):
                                          "source_locators":a.get("source_locators",[])})
         evidence_records += [{"kind":"legend",**x} for x in model["legend_entries"]]
         evidence_records += [{"kind":"annotation",**x} for x in spec.get("annotations",[])]
+        prior_change_records=[]
+        if (output/"result.json").is_file():
+            try:
+                prior_result=load(output/"result.json")
+                prior_change_records=[x for x in prior_result.get("change_records",[]) if isinstance(x,dict)]
+            except Exception:
+                prior_change_records=[]
+        current_change_record={"operation":"build","spec_sha256":sha256(args.spec),"mapping_sha256":sha256(output/"mapping.json"),
+                               "source_audit":source_audit["status"],"export_checks":export["status"],"rerender":rerender.get("status")}
         result=merge_result(output,case_id,contract,status=status,artifacts=artifacts,sources=spec["sources"],
                             evidence=evidence_records,uncertainties=uncertainties,uncertainty=uncertainties,
                             export_parameters=spec.get("requirements",{}),
@@ -1897,8 +1908,7 @@ def cmd_build(args):
                             pending_human=([] if review_state["status"]=="pass" else ["Perform visual source-to-chart review and save review.json before claiming final publication readiness."]),
                             limitations=["Automated checks establish file integrity and mapping consistency, not scientific truth or journal compliance.",
                                          "PDF/PNG are direct Matplotlib exports of the same figure; PDF-page preview uses pdftoppm when available."],
-                            change_records=[{"operation":"build","spec_sha256":sha256(args.spec),"mapping_sha256":sha256(output/"mapping.json"),
-                                             "source_audit":source_audit["status"],"export_checks":export["status"],"rerender":rerender.get("status")}],
+                            change_records=prior_change_records+[current_change_record],
                             runtime={"phase":"visual_review_required","skill_version":VERSION,"updated_at":now(),
                                      "elapsed_seconds":round(time.monotonic()-started,3),"source_audit":"source_audit.json",
                                      "mapping_audit":"mapping_audit.json","export_checks":"export_checks.json","rerender_check":"rerender_check.json"})
@@ -2296,7 +2306,7 @@ def cmd_finalize_edit(args):
     if previous_evidence and args.stem!="figure" and (output/"figure.png").is_file():
         original_review=check_visual_review(output,"figure")
         errors.extend("Original generation: "+e for e in original_review["errors"])
-    previous_changes=previous.get("change_records",[]) if isinstance(previous.get("change_records",[]),list) else []
+    previous_changes=[x for x in previous.get("change_records",[]) if isinstance(x,dict)] if isinstance(previous.get("change_records",[]),list) else []
     edit_evidence={"kind":"source_preserving_svg_edit","original_sha256":change.get("source_sha256"),
                    "edited_sha256":change.get("output_sha256"),"changes":change.get("changes",[])}
     combined_uncertainties=list(previous.get("uncertainties",[]) if isinstance(previous.get("uncertainties",[]),list) else [])
