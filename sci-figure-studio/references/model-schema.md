@@ -22,6 +22,7 @@
 
 ```json
 {"id": "APC", "label": "APC", "type": "protein", "color": null,
+ "rank": 1, "lane": 0,
  "evidence": {"quote": "…逐字…", "locator": "Background ¶1", "source": "doi:…"}}
 
 {"id": "r1", "from": "Wnt", "to": "Frizzled", "type": "binds",
@@ -67,6 +68,18 @@ warn，如实上报）。数值转录逐字保真。
 每个 op 带 reason；target 是元素 id，或 `{"text": "精确文本"}` /
 `{"contains_text": "子串"}` 用于无 id 的外来 SVG。edit_svg 报告
 preserved 证明（未动元素 canonical 子树逐字节不变）。
+
+## 布局提示（可选，生物图强烈推荐）
+
+- `entities[].rank`（number）：显式纵向层。给出任一 rank 即进入**全局网格
+  布局**：所有节点按 rank 分行，组框事后包裹成员——区室与未分组节点可自由
+  交错（带状布局做不到）。典型生物流向：配体 0 → 受体 1 → 胞质信号 2–3 →
+  核内因子 4。
+- `entities[].lane`（number）：同一 rank 内的列序（小者在左）。未给的节点
+  保持自动重心排序。
+- `groups[].kind = "compartment"`：区室框（细胞外/细胞膜/细胞质/细胞核），
+  画成浅底虚线框。普通包含（复合物）不设 kind，画实线框。
+- 不给任何提示时走自动带状布局（复合物成员聚为一组），两者可混用。
 
 ## 校验发现码
 
