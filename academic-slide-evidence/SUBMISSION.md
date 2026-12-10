@@ -19,8 +19,8 @@
 
 1. 先运行 `finalize --status partial`，再以带总预算的 `slideflow.py probe` 盘点实际输入、文件哈希、工具、字体、PDF 文本与 PPTX 结构；慢材料异常也保留可读的部分结果。
 2. Agent 阅读全文、渲染必要源页并使用 `render-pdf`/`crop-pdf` 保留真实图表来源与裁切 sidecar。
-3. Agent 一次写完整册 `plan.json`；`validate-plan` 检查 Schema、精确页数、行动式标题、讲稿、证据 ID、所引页逐字引文及数值支持。数值边界匹配覆盖标题、正文、备注、表头、类别、普通整数和科学计数法。
-4. `deck_compiler.py` 编译真实母版/版式；CJK 容量、字号角色下限与缺失占位符 fallback 均受检查。正文与默认图/表使用独立网格区域；跨包冲突、source_shape 缺失、工作簿失配或失效 sections/custom-show 引用无法作为成功迁移交付。
+3. Agent 一次写完整册 `plan.json`；`validate-plan` 检查 Schema、精确页数、行动式标题、讲稿、证据 ID、所引页逐字引文及数值支持。数值边界匹配覆盖标题、正文、备注、表头、类别、散点图的独立 X/Y、图注、普通整数和科学计数法。
+4. `deck_compiler.py` 编译真实母版/版式；CJK 容量、字号角色下限与缺失占位符 fallback 均受检查。正文与默认图/表使用独立网格区域；图/表的 caption 使用真实占位符或预留的可编辑文本区，不能仅写进 plan/备注。原生 XY scatter 保留每系列独立 X/Y 和嵌入工作簿，迁移时也校验 X/Y，而不是将文本类别当 X 数值。跨包冲突、source_shape 缺失、工作簿失配或失效 sections/custom-show 引用无法作为成功迁移交付。
 5. `slideflow.py audit` 对最终 PPTX 重新打开检查，并使用 LibreOffice 和 Poppler 产生真实 PDF、逐页 PNG 与联系表；检查几何边界、可见图片比例、可能重叠、备注、模板引用资源、页数和字体输出，首次转换失败最多以一个独立 profile 重试。同时输出 `coverage_evidence`：把评分细则六要素（论文主线、页结构、图表引用、讲解逻辑、模板约束、导出渲染）落成可复核的存在事实；存在记录不代表科学正确，Agent 目视复核仍为必需。
 6. Agent 查看源页、联系表及异常页大图，回到页面计划做一轮定向修复；随后写绑定最终 deck SHA-256 的逐页科学/视觉 review record，再用该记录执行最终 audit。旧预览会被清理，PPTX/PDF/PNG 哈希和页数需一致。
 7. `finalize` 按原始 `output_contract` 的字段和类型生成 `result.json`，包含 case_id、制品、来源、状态、不确定性、修改记录和检查结果；缺复核、哈希失配、页数不符或契约不完整时降级为 partial，草稿不能覆盖实际状态，未知必填字段不补 `0/false/[]`。
@@ -31,11 +31,12 @@
 
 ## 好效果
 
-本地验证使用临时生成的明确合成材料，不包含组织方固定案例或预制答案。最终一轮自检报告 `synthetic-selftest-v19.json` 记录 47 个检查步骤，失败 0、显式跳过 0；实际使用 Python 3.12.4、python-pptx 1.0.2、PyMuPDF 1.28.2 和 LibreOffice 24.2.7.2，导出了真实 PPTX、PDF/PNG 和联系表供独立复核。覆盖：
+本地验证使用临时生成的明确合成材料，不包含组织方固定案例或预制答案。最终一轮自检报告 `synthetic-selftest-v20.json` 记录 56 个检查步骤（含完整真实产物导出），失败 0、显式跳过 0；实际使用 Python 3.12.4、python-pptx 1.0.2、PyMuPDF 1.28.2 和 LibreOffice 24.2.7.2，导出了真实 PPTX、PDF/PNG 和联系表供独立复核。覆盖：
 
 - 合成 PDF 提取、源页渲染、裁切 sidecar、模板继承、讲稿、原生表格/图表与真实 PPTX→PDF→逐页 PNG；
-- 普通数值与单位边界、科学计数法、错误标题/备注、错误 scatter 类型、错页引文和不可读溢出均按预期拒绝；
+- 普通数值与单位边界、科学计数法、错误标题/备注、缺独立 X 值的散点计划、错页引文和不可读溢出均按预期拒绝；
 - CJK 文本 fallback、完整继承矩形物化、角色字号下限、正文与表格/图表分区、双图表不重叠及真实渲染；
+- 真正的原生 XY scatter 含独立 X/Y 数值缓存和嵌入工作簿；图片/表格/图表图注在最终 PDF 中可见，不是只有 evidence_map 记录；迁移 source_shape 请求新图注却缺真实占位符时显式失败；
 - 模板 layout 与源 deck 故意使用同名但内容不同的媒体、图表、工作簿，迁移后无重复 ZIP 条目，双方图像类别和值保持正确；不存在或被排除的 source_shape 阻止构建；
 - sections/custom-show 引用清理、旧 PDF/PNG 孤本拒绝、逐页 review-record 门控与六要素 coverage_evidence 记录；
 - 原始 output contract 中字符串、数组、对象等类型的补全与 JSON Schema 复核。

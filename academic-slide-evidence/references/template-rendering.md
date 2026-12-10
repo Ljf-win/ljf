@@ -46,6 +46,19 @@
 
 原生表格统一表头、数值对齐、单位和有效数字；原生图表保留类别顺序、系列顺序、轴标题、单位、图例和数据工作簿。迁移后比较源/目标的 shape ledger、chart 系列/类别和嵌入工作簿关系；发现顺序交换或缺图必须返工。
 
+原生 `kind: scatter` 使用真正的 XY chart 与数值 X 轴。每个系列必须有独立、等长且有限的 `x_values` 和 `values`，例如：
+
+```json
+{"kind": "scatter", "series": [{"name": "Observed",
+  "x_values": [1.0, 2.0], "values": [12.5, 14.0]}],
+ "evidence_ids": ["E-XY"], "category_axis_title": "X units",
+ "value_axis_title": "Y units", "caption": "Recreated from Table 2; paired X/Y observations."}
+```
+
+X、Y、标题和图注中的每个数值都参与证据锁。不能用文本 `categories` 代替 X 坐标，也不能根据两点连线推断因果或额外趋势。起始 deck 中的原生 XY chart 迁移在保存后也比对 X/Y 数值缓存和嵌入工作簿。
+
+图片、表格和图表的 `caption` 是可见页面内容，不得仅留在 plan、备注或 evidence_map。优先使用显式 `caption_placeholder` 所引用的真实占位符；没有时使用对象区域内预留的可编辑文本框，图片区在剩余区域按 `contain` 放置。图注容量不足或剩余对象区过小时编译失败，须缩短图注、重排或扩大对象区域。`source_shape` 迁移对象仍保留原相对位置，需可见图注时使用实际占位符或在源页—目标页对照中给出明确的排版安排。
+
 ## 5. 真实渲染和逐页复核
 
 `audit` 使用独立 LibreOffice profile 将最终保存的 PPTX 转为 PDF，再由 Poppler 将 PDF 每页转为 PNG。它记录命令、返回码、PPTX/PDF/PNG 哈希、页数、空白页候选、字体输出和联系表。不得用计划文本生成假 PNG 替代 Office 渲染。

@@ -80,7 +80,7 @@ def make_inputs(root: Path) -> tuple[Path, Path, Path, Path]:
     pages = [
         "Synthetic study evaluates a single condition.",
         "The synthetic protocol uses two sequential measurements.",
-        "Under the synthetic condition, the observed value is 12.5 units. Figure 1 shows this illustrative observation.",
+        "Under the synthetic condition, the observed value is 12.5 units. Figure 1 shows this illustrative observation.\nSynthetic comparison values are 14.0 units.",
         "No cross-condition inference is supported by the synthetic material.",
     ]
     document = fitz.open()
@@ -292,11 +292,59 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
     scatter = copy.deepcopy(plan)
     scatter["slides"][2]["charts"] = [{"kind": "scatter", "categories": ["A"],
         "series": [{"name": "Synthetic", "values": [12.5]}], "evidence_ids": ["E-R"]}]
-    dump(work / "scatter-unsupported.json", scatter)
-    scatter_result = execute("schema rejects scatter instead of accepting a compiler-dead-end", [sys.executable, str(SLIDEFLOW), "validate-plan",
-            "--plan", str(work / "scatter-unsupported.json"), "--inventory", str(work / "inventory.json"),
+    scatter["slides"][2]["charts"][0].pop("categories")
+    dump(work / "scatter-missing-x.json", scatter)
+    scatter_result = execute("scatter requires explicit numeric x_values", [sys.executable, str(SLIDEFLOW), "validate-plan",
+            "--plan", str(work / "scatter-missing-x.json"), "--inventory", str(work / "inventory.json"),
             "--input-dir", str(input_dir)], checks, expected=2)
-    assert "scatter" in scatter_result.stdout
+    assert "x_values" in scatter_result.stdout + scatter_result.stderr, scatter_result.stdout + scatter_result.stderr
+    scatter_plan = copy.deepcopy(plan)
+    scatter_plan.pop("timing_seconds", None)
+    scatter_slide = scatter_plan["slides"][2]
+    scatter_plan["slides"] = [scatter_slide]
+    scatter_slide["visuals"] = []
+    scatter_slide["layout"] = {"name": "Title and Content"}
+    scatter_slide["notes"] = "Read the synthetic X/Y pairs without interpreting a causal relationship."
+    scatter_slide["evidence"] = [evidence("E-R", 3, "Synthetic paired numeric observations",
+        "Under the synthetic condition, the observed value is 12.5 units. Figure 1 shows this illustrative observation."),
+        evidence("E-XY", 3, "Synthetic comparison sentence", "Synthetic comparison values are 14.0 units.")]
+    scatter_slide["charts"] = [{"kind": "scatter", "series": [{"name": "Synthetic paired observations",
+        "x_values": [12.5, 14.0], "values": [14.0, 12.5]}], "evidence_ids": ["E-R", "E-XY"],
+        "chart_title": "Synthetic independent XY coordinates", "value_axis_title": "Synthetic Y units",
+        "category_axis_title": "Synthetic X units",
+        "caption": "Synthetic scatter caption preserves paired observations 12.5 and 14.0 units."}]
+    scatter_plan_path = work / "scatter-valid.json"
+    dump(scatter_plan_path, scatter_plan)
+    execute("validate genuine XY scatter evidence including x values", [sys.executable, str(SLIDEFLOW), "validate-plan",
+            "--plan", str(scatter_plan_path), "--inventory", str(work / "inventory.json"), "--input-dir", str(input_dir)], checks)
+    scatter_deck = work / "scatter-native.pptx"
+    execute("build real native scatter chart with editable workbook and caption", [sys.executable, str(COMPILER),
+            "--plan", str(scatter_plan_path), "--template", str(template), "--mode", "from_template",
+            "--output", str(scatter_deck), "--report", str(work / "scatter-build.json")], checks)
+    scatter_presentation = Presentation(str(scatter_deck))
+    scatter_frames = [shape for shape in scatter_presentation.slides[0].shapes if getattr(shape, "has_chart", False)]
+    assert len(scatter_frames) == 1
+    scatter_chart = scatter_frames[0].chart
+    assert scatter_chart.chart_type == XL_CHART_TYPE.XY_SCATTER
+    xml_series = scatter_chart._chartSpace.xpath(".//*[local-name()='scatterChart']//*[local-name()='ser']")
+    assert len(xml_series) == 1
+    def numeric_cache(series: Any, axis: str) -> list[float]:
+        return [float(pt.xpath("./*[local-name()='v']")[0].text) for pt in series.xpath(f"./*[local-name()='{axis}Val']//*[local-name()='pt']")]
+    assert numeric_cache(xml_series[0], "x") == [12.5, 14.0]
+    assert numeric_cache(xml_series[0], "y") == [14.0, 12.5]
+    workbook = scatter_chart.part.chart_workbook.xlsx_part
+    assert workbook is not None and workbook.blob.startswith(b"PK")
+    checks.append({"name": "scatter preserves independent X Y points and embedded workbook", "passed": True,
+                   "x_values": numeric_cache(xml_series[0], "x"), "y_values": numeric_cache(xml_series[0], "y")})
+    if not skip_render:
+        execute("render native XY scatter and caption", [sys.executable, str(SLIDEFLOW), "audit",
+                "--deck", str(scatter_deck), "--plan", str(scatter_plan_path), "--template", str(template),
+                "--render-dir", str(work / "scatter-preview"), "--out", str(work / "scatter-qa.json"), "--min-font-pt", "9"], checks)
+        scatter_render = load(work / "scatter-qa.json")
+        assert scatter_render["render"]["status"] == "rendered"
+        exported = (work / "scatter-preview" / "exported.txt").read_text(encoding="utf-8")
+        assert "Synthetic scatter caption preserves paired observations" in exported
+        checks.append({"name": "native scatter caption survives real PDF export", "passed": True})
 
     checks.append({"name": "presentation-level stale references removed", "passed": True, **check_reference_cleanup()})
     source_shape_evidence = [evidence("E-R", 3, "Synthetic result and Figure 1 caption",
@@ -349,6 +397,15 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
                 "--mode", "adapt_start_deck", "--output", str(work / f"invalid-source-shape-{label}.pptx"),
                 "--report", str(work / f"invalid-source-shape-{label}-build.json")], checks, expected=2)
 
+    source_caption_plan = copy.deepcopy(collision_plan)
+    source_caption_plan["slides"][0]["visuals"][0]["caption"] = "Synthetic source picture caption: 12.5 units."
+    dump(work / "source-caption-missing-placeholder.json", source_caption_plan)
+    execute("reject hidden caption on migrated source shape without actual placeholder", [sys.executable, str(COMPILER),
+            "--plan", str(work / "source-caption-missing-placeholder.json"), "--template", str(collision_template_path),
+            "--start-deck", str(collision_source), "--mode", "adapt_start_deck",
+            "--output", str(work / "source-caption-missing-placeholder.pptx"),
+            "--report", str(work / "source-caption-missing-placeholder-build.json")], checks, expected=2)
+
     fallback_plan = {"case_id": case_id, "slides": [{"slide_id": "FALLBACK", "role": "content",
         "title": "Synthetic CJK text fallback keeps a readable role floor", "title_evidence_ids": ["E-R"],
         "layout": {"name": "Title Only"}, "duration_seconds": 60,
@@ -369,10 +426,12 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
             "--report", str(work / "low-font-build.json")], checks, expected=2)
 
     chart_one = {"kind": "column", "categories": ["A", "B"], "series": [{"name": "Synthetic", "values": [12.5, 12.5]}],
-                 "evidence_ids": ["E-R"], "chart_title": "Synthetic bounded result"}
+                 "evidence_ids": ["E-R"], "chart_title": "Synthetic bounded result",
+                 "caption": "Synthetic chart caption: observed value 12.5 units."}
     chart_two = {"kind": "bar", "categories": ["A", "B"], "series": [{"name": "Synthetic second view", "values": [12.5, 12.5]}],
                  "evidence_ids": ["E-R"], "chart_title": "Synthetic second view"}
-    native_table = {"columns": ["Condition", "Value"], "rows": [["Synthetic", 12.5]], "evidence_ids": ["E-R"]}
+    native_table = {"columns": ["Condition", "Value"], "rows": [["Synthetic", 12.5]], "evidence_ids": ["E-R"],
+                    "caption": "Synthetic table caption: observed value 12.5 units."}
     def native_slide(slide_id: str, title_text: str, include_text: bool, objects: dict[str, Any]) -> dict[str, Any]:
         result = {"slide_id": slide_id, "role": "content", "title": title_text, "title_evidence_ids": ["E-R"],
                   "layout": {"name": "Title and Content"}, "duration_seconds": 60,
@@ -393,12 +452,20 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
             "--report", str(work / "shared-regions-build.json")], checks)
     grid_build = load(work / "shared-regions-build.json")
     assert len(grid_build["shared_region_partitions"]) == 2
+    grid_presentation = Presentation(str(grid_deck))
+    first_text = flow_module.norm(" ".join(shape.text for shape in grid_presentation.slides[0].shapes
+                                           if getattr(shape, "has_text_frame", False)))
+    second_text = flow_module.norm(" ".join(shape.text for shape in grid_presentation.slides[1].shapes
+                                            if getattr(shape, "has_text_frame", False)))
+    assert flow_module.norm(chart_one["caption"]) in first_text
+    assert flow_module.norm(native_table["caption"]) in first_text
+    assert flow_module.norm(chart_one["caption"]) in second_text
+    assert len([item for page in grid_build["slides"] for item in page["objects"] if item.get("purpose", "").endswith("_caption")]) == 3
     def overlap_fraction(first: Any, second: Any) -> float:
         width = max(0, min(first.left + first.width, second.left + second.width) - max(first.left, second.left))
         height = max(0, min(first.top + first.height, second.top + second.height) - max(first.top, second.top))
         smaller = min(first.width * first.height, second.width * second.height)
         return width * height / smaller if smaller else 0
-    grid_presentation = Presentation(str(grid_deck))
     first_slide = grid_presentation.slides[0]
     body = next(shape for shape in first_slide.shapes if getattr(shape, "has_text_frame", False) and "single supplied condition" in shape.text)
     native_shapes = [shape for shape in first_slide.shapes if getattr(shape, "has_table", False) or getattr(shape, "has_chart", False)]
@@ -406,6 +473,15 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
     second_charts = [shape for shape in grid_presentation.slides[1].shapes if getattr(shape, "has_chart", False)]
     assert len(second_charts) == 2 and overlap_fraction(second_charts[0], second_charts[1]) == 0
     checks.append({"name": "default body and native objects have zero measured geometric overlap", "passed": True})
+    if not skip_render:
+        execute("render table and chart captions within shared regions", [sys.executable, str(SLIDEFLOW), "audit",
+                "--deck", str(grid_deck), "--plan", str(grid_path), "--template", str(template),
+                "--render-dir", str(work / "shared-regions-preview"), "--out", str(work / "shared-regions-qa.json"),
+                "--min-font-pt", "9"], checks)
+        shared_export = flow_module.norm((work / "shared-regions-preview" / "exported.txt").read_text(encoding="utf-8"))
+        assert flow_module.norm(native_table["caption"]) in shared_export
+        assert flow_module.norm(chart_one["caption"]) in shared_export
+        checks.append({"name": "table and chart captions survive real rendering", "passed": True})
 
     if not skip_render and (output / "qa_report.json").exists():
         evidence_content = load(output / "evidence_map.json")
@@ -547,6 +623,9 @@ def main() -> int:
             assert audit["render"]["pdf_page_count"] == 4
             assert len(audit["render"]["png_pages"]) == 4
             assert Path(audit["render"]["contact_sheet"]).exists()
+            exported_text = flow_module.norm((output / "preview" / "exported.txt").read_text(encoding="utf-8"))
+            assert flow_module.norm("Synthetic Figure 1: observed value 12.5 units.") in exported_text
+            checks.append({"name": "source figure caption is visible in actual PDF without caption placeholder", "passed": True})
             coverage = audit.get("coverage_evidence", {})
             assert coverage.get("paper_narrative", {}).get("slide_count") == 4
             assert coverage.get("figure_citation", {}).get("evidence_record_count") == 3
@@ -723,14 +802,19 @@ def main() -> int:
             shutil.copytree(output, artifact_dir / "from-template")
             shutil.copy2(adapted, artifact_dir / "adapted.pptx")
             shutil.copy2(work / "adapt-build.json", artifact_dir / "adapt-build.json")
-            for label, deck_name in (("cjk", "fallback-cjk.pptx"), ("shared-regions", "shared-regions.pptx"),
-                                     ("package-collisions", "collision-adapted.pptx")):
-                if (work / deck_name).exists():
-                    shutil.copy2(work / deck_name, artifact_dir / f"{label}.pptx")
-                for suffix in ("-qa.json", "-preview/contact-sheet.png"):
-                    candidate = work / f"{label}{suffix}"
-                    if candidate.exists():
+            for label, deck_name, report_stem in (("cjk", "fallback-cjk.pptx", "cjk"),
+                                                  ("shared-regions", "shared-regions.pptx", "shared-regions"),
+                                                  ("native-scatter", "scatter-native.pptx", "scatter")):
+                shutil.copy2(work / deck_name, artifact_dir / f"{label}.pptx")
+                if not args.skip_render:
+                    for suffix in ("-qa.json", "-preview/contact-sheet.png"):
+                        candidate = work / f"{report_stem}{suffix}"
+                        if not candidate.exists():
+                            raise FileNotFoundError(f"Required rendered test artifact missing: {candidate}")
                         shutil.copy2(candidate, artifact_dir / f"{label}{suffix.replace('/', '-')}")
+            if not args.skip_render:
+                shutil.copytree(work / "scatter-preview", artifact_dir / "native-scatter-preview")
+            shutil.copy2(work / "collision-adapted.pptx", artifact_dir / "package-collisions.pptx")
             checks.append({"name": "synthetic artifacts exported outside Skill", "passed": True,
                            "path": str(artifact_dir), "formal_case_output": False})
     failed = [item for item in checks if item.get("passed") is False]

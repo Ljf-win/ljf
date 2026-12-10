@@ -85,6 +85,7 @@
         "columns": {"type": "array", "minItems": 1, "items": {"type": "string"}},
         "rows": {"type": "array", "items": {"type": "array"}},
         "caption": {"type": "string"},
+        "caption_placeholder": {"type": "string"},
         "evidence_ids": {"type": "array", "items": {"type": "string"}},
         "allow_derived_numbers": {"type": "boolean"},
         "derivation": {"type": "string"}
@@ -94,9 +95,9 @@
     "chart": {
       "allOf": [{"$ref": "#/$defs/geometry"}],
       "type": "object",
-      "required": ["categories", "series", "evidence_ids"],
+      "required": ["series", "evidence_ids"],
       "properties": {
-        "kind": {"type": "string", "enum": ["column", "bar", "line", "area", "pie"]},
+        "kind": {"type": "string", "enum": ["column", "bar", "line", "area", "pie", "scatter"]},
         "placeholder": {"type": "string"},
         "categories": {"type": "array", "minItems": 1},
         "series": {
@@ -107,7 +108,8 @@
             "required": ["name", "values"],
             "properties": {
               "name": {"type": "string"},
-              "values": {"type": "array", "minItems": 1, "items": {"type": "number"}}
+              "values": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+              "x_values": {"type": "array", "minItems": 1, "items": {"type": "number"}}
             }
           }
         },
@@ -116,11 +118,27 @@
         "category_axis_title": {"type": "string"},
         "legend": {"type": "boolean"},
         "caption": {"type": "string"},
+        "caption_placeholder": {"type": "string"},
         "evidence_ids": {"type": "array", "items": {"type": "string"}},
         "allow_derived_numbers": {"type": "boolean"},
         "derivation": {"type": "string"}
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "scatter"}}, "required": ["kind"]},
+          "then": {
+            "properties": {
+              "categories": false,
+              "series": {"items": {
+                "required": ["name", "values", "x_values"],
+                "properties": {"x_values": {"minItems": 1}}
+              }}
+            }
+          },
+          "else": {"required": ["categories"]}
+        }
+      ]
     },
     "slide": {
       "type": "object",

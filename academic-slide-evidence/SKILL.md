@@ -69,7 +69,7 @@ crop sidecar 记录来源页、bbox、DPI 和哈希。打开源页与 crop，检
 
 每页证据必须有 `evidence_id/source_file/page/locator/quote`。派生数值写 `allow_derived_numbers` 和可复算的 `derivation`。重绘表格/图表使用原生 table/chart 字段并保留源值；起始 deck 的迁移页填写真实 `source_slide` 和审阅后的 `migration`。以 `source_shape` 引用源图/表/图时，该 ID 或名称必须存在且确实迁移，不能只写入声明而省略对象。数值锁也覆盖标题、讲稿、字幕、占位符文本、表头、类别与科学计数法；编辑性页码/步骤计数若被误判，应改写说明，而不是把事实性数值标为免检。
 
-原生 chart 支持 column、bar、line、area、pie。不要通过类别轴伪造 XY scatter；需要散点关系时优先保留真实论文图，或另行实现有独立 X/Y 数据与回归测试的扩展。
+原生 chart 支持 column、bar、line、area、pie 和真正的 XY scatter。scatter 每个系列必须提供独立、等长且有限的数值 `x_values` 和 `values`，禁止用文本类别轴伪造 X 坐标；X/Y 和轴题数值均参与证据锁。保留原图仍适用于复杂标记、误差线或原文明确不可重建的对象。
 
 ```bash
 python3 "$SKILL/scripts/slideflow.py" validate-plan \
@@ -102,7 +102,7 @@ python3 "$SKILL/scripts/deck_compiler.py" \
 
 编译失败时保留上一有效 checkpoint。不得通过无限缩字、整页截图化、删除必需证据或伪造原生对象来绕过错误。适配模式的保存后检查会比较原生表格单元格、图表类别/系列、图片和工作簿；失败时根据 build report 的 source_shape/rId 定位修复。跨包迁移递归克隆并唯一命名相关 OPC 部件，防止模板 layout 的 `image1.png/chart1.xml` 与源资源同名时互相覆盖；重复 partname 或 ZIP 条目仍应阻止交付。
 
-正文与默认图/表共享同一容器时，显式坐标和已声明占位符优先，其余对象按网格分区。该机制不替代科学性布局判断；layout/master 上的对象、讲稿内容与实际导出仍须逐页查看。
+正文与默认图/表共享同一容器时，显式坐标和已声明占位符优先，其余对象按网格分区。普通图片/表格/图表的 `caption` 优先写入真实 `caption_placeholder`，否则在对象区域内预留独立文本框，不可只存入备注或 evidence_map；容量不足时显式失败。原生 `source_shape` 迁移保持原相对位置，另有图注需求时按真实占位符或审阅后排版安排。该机制不替代科学性布局判断；layout/master 上的对象、讲稿内容与实际导出仍须逐页查看。
 
 ### 5. 真实渲染、逐页审计与一轮定向修复
 
@@ -166,4 +166,4 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
 
 ## 维护与验证
 
-`python3 scripts/selftest.py` 只使用临时合成材料，覆盖真实继承/渲染、伪造数值与错页、CJK/fallback 与字号下限、共享容器分区、跨包媒体/图表/工作簿冲突、source_shape 验证、sections/custom shows 清理、PDF/PNG/旧审计、原生迁移、契约状态、逐页复核门控与复现清单。合成基准协议与实测见 `references/verification-and-benchmark.md`。可用 `--report` 和独立 `--artifacts` 输出真实测试记录及联系表。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。
+`python3 scripts/selftest.py` 只使用临时合成材料，覆盖真实继承/渲染、伪造数值与错页、CJK/fallback 与字号下限、共享容器分区、图片/表格/图表图注导出、真正的原生 XY 与工作簿、跨包媒体/图表/工作簿冲突、source_shape 验证、sections/custom shows 清理、PDF/PNG/旧审计、原生迁移、契约状态、逐页复核门控与复现清单。合成基准协议与实测见 `references/verification-and-benchmark.md`。可用 `--report` 和独立 `--artifacts` 输出真实测试记录及联系表。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。

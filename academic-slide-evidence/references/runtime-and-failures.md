@@ -47,7 +47,8 @@
 - **文本溢出**：按内容压缩、reflow、layout 替代、有限字号阶梯处理；仍失败则保留 checkpoint，报告页号与字数，不截断。
 - **字体缺失**：使用已安装且版式相容的回退并记录；重点检查中英文、符号、上下标和公式。不可读时 partial。
 - **图片源失效**：不生成替代科研图；保留图号/来源占位和缺失说明，或按任务允许略去该图并修改页面主张。
-- **迁移图表/媒体失败**：保留上一可用 deck，检查具体 rId、partname 和 source_shape；跨包关系图必须克隆到唯一 partname，并验证无重复 ZIP 条目及 template-reachable 资源哈希。source_shape 不存在、被排除或原生签名不符均为错误；不能把不可编辑截图称为原生图表迁移成功。
+- **迁移图表/媒体失败**：保留上一可用 deck，检查具体 rId、partname 和 source_shape；跨包关系图必须克隆到唯一 partname，并验证无重复 ZIP 条目及 template-reachable 资源哈希。source_shape 不存在、被排除或原生签名不符均为错误；不能把不可编辑截图称为原生图表迁移成功。XY scatter 必须保留每系列独立 X/Y 与工作簿，不能只验 Y 值。
+- **图注或图表容量不足**：普通图片/表格/图表的 caption 优先使用真实 caption_placeholder，否则在对象区域内预留文本框；编译器保留对象区并检查图注字号下限。空间不足时缩短图注或改 layout，不将图注静默丢入备注。类别图缺 categories、XY 缺 x_values、X/Y 不等长或存在非有限数值均不得编译为图表。
 - **科学/视觉复核缺失**：只有逐页绑定 deck 哈希的 review record 才能请求 complete；缺记录、少页、沿用旧 hash 或只有技术检查时保留 partial。已查看且确认的误报可在 `resolved_findings` 写具体 kind/slide/reason，不得用空白总声明遮蔽实际遮挡。
 - **LibreOffice 失败**：读取真实 stderr，使用独立用户 profile 重试一次；仍失败则保留 PPTX，PDF/PNG 状态 failed，不伪造。
 - **result 契约不合法**：runtime 二进制成果仍保留；修复 draft 的字段类型并再次 finalize。未解析字段、科学未核验与运行失败分开写。

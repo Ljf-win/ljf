@@ -660,6 +660,7 @@ def validate_plan_document(plan: dict[str, Any], plan_dir: Path, input_dir: Path
                 if isinstance(series, dict):
                     text_parts.append(str(series.get("name", "")))
                     text_parts.extend(str(value) for value in series.get("values", []))
+                    text_parts.extend(str(value) for value in series.get("x_values", []))
             tokens = []
             for text in text_parts:
                 tokens.extend(numeric_tokens(text))

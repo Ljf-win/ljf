@@ -22,7 +22,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData
+from pptx.chart.data import CategoryChartData, XyChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
@@ -347,6 +347,33 @@ def shared_content_regions(slide: Any, slide_spec: dict[str, Any], slide_id: str
     return regions
 
 
+def attach_caption(slide: Any, object_spec: dict[str, Any], box: Any,
+                          slide_spec: dict[str, Any], purpose: str) -> tuple[Any, Any | None, dict[str, Any] | None]:
+    caption = str(object_spec.get("caption", "")).strip()
+    if not caption:
+        return box, None, None
+    selector = object_spec.get("caption_placeholder")
+    caption_shape = find_placeholder(slide, selector) if selector else None
+    if caption_shape is not None:
+        set_shape_text(caption_shape, [caption], float(slide_spec.get("style", {}).get("caption_pt", 12)))
+        return box, caption_shape, {"purpose": f"{purpose}_caption", "shape": caption_shape.name,
+                                   "mode": "actual_placeholder", "text": caption}
+    caption_pt = float(slide_spec.get("style", {}).get("caption_pt", 12))
+    caption_lines = estimate_lines(caption, int(box.width) / 12700.0 - 8.0, caption_pt)
+    caption_height = int((caption_lines * caption_pt * 1.25 + 6) * 12700)
+    if caption_height > int(box.height) * 0.45 or int(box.height) - caption_height < 750000:
+        raise ValueError(f"Caption leaves insufficient visual-object area for {purpose}; shorten or enlarge its region")
+    content_box = geometry_box(box.left, box.top, box.width, int(box.height) - caption_height)
+    caption_box = geometry_box(box.left, int(box.top) + int(box.height) - caption_height, box.width, caption_height)
+    caption_shape = slide.shapes.add_textbox(caption_box.left, caption_box.top, caption_box.width, caption_box.height)
+    caption_size, shrunk = fitted_size(caption_shape, [caption], caption_pt, 9)
+    set_shape_text(caption_shape, [caption], caption_size)
+    return content_box, caption_shape, {"purpose": f"{purpose}_caption", "shape": caption_shape.name,
+                                       "mode": "reserved_textbox", "text": caption, "font_pt": caption_size,
+                                       "geometry": {"left": int(caption_shape.left), "top": int(caption_shape.top),
+                                                    "width": int(caption_shape.width), "height": int(caption_shape.height)}}
+
+
 def citation_text(slide_spec: dict[str, Any]) -> str:
     if slide_spec.get("citation_text"):
         return str(slide_spec["citation_text"])
@@ -447,29 +474,43 @@ def add_native_table(slide: Any, table_spec: dict[str, Any], box: Any, font_pt: 
     return graphic_frame
 
 
+def finite_numeric(values: Any) -> bool:
+    return isinstance(values, list) and bool(values) and all(
+        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) for value in values)
+
+
 def add_native_chart(slide: Any, chart_spec: dict[str, Any], box: Any) -> Any:
-    data = CategoryChartData()
-    data.categories = [str(item) for item in chart_spec.get("categories", [])]
     series = chart_spec.get("series", [])
-    if not data.categories or not series:
-        raise ValueError("Native chart requires categories and at least one series")
-    for item in series:
-        values = item.get("values", [])
-        if len(values) != len(data.categories) or not all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values):
-            raise ValueError("Each chart series needs one numeric value per category")
-        data.add_series(str(item.get("name", "Series")), values)
     kind_name = str(chart_spec.get("kind", "column")).lower()
     kinds = {
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
         "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA,
-        "pie": XL_CHART_TYPE.PIE,
+        "pie": XL_CHART_TYPE.PIE, "scatter": XL_CHART_TYPE.XY_SCATTER,
     }
     if kind_name not in kinds:
         raise ValueError(f"Unsupported native chart kind: {kind_name}; use an original sourced image instead of an invented chart type")
-    chart_type = kinds[kind_name]
-    # Scatter plans are deliberately not in the schema: use numeric XyChartData only through a reviewed extension
-    # or preserve the actual source figure instead of treating categories as numeric x values.
-    graphic_frame = slide.shapes.add_chart(chart_type, box.left, box.top, box.width, box.height, data)
+    if not series:
+        raise ValueError("Native chart requires at least one series")
+    if kind_name == "scatter":
+        data = XyChartData()
+        for item in series:
+            x_values, y_values = item.get("x_values"), item.get("values")
+            if not finite_numeric(x_values) or not finite_numeric(y_values) or len(x_values) != len(y_values):
+                raise ValueError("XY scatter needs equal-length, finite numeric x_values and values per series")
+            points = data.add_series(str(item.get("name", "Series")))
+            for x_value, y_value in zip(x_values, y_values):
+                points.add_data_point(x_value, y_value)
+    else:
+        data = CategoryChartData()
+        data.categories = [str(item) for item in chart_spec.get("categories", [])]
+        if not data.categories:
+            raise ValueError("Category chart requires categories")
+        for item in series:
+            values = item.get("values", [])
+            if len(values) != len(data.categories) or not finite_numeric(values):
+                raise ValueError("Each chart series needs one finite numeric value per category")
+            data.add_series(str(item.get("name", "Series")), values)
+    graphic_frame = slide.shapes.add_chart(kinds[kind_name], box.left, box.top, box.width, box.height, data)
     chart = graphic_frame.chart
     chart.has_title = bool(chart_spec.get("chart_title"))
     if chart.has_title:
@@ -692,6 +733,15 @@ def native_shape_signature(shape: Any) -> dict[str, Any] | None:
             except Exception:
                 values = ["unsupported-series-values"]
             series.append({"name": str(item.name), "values": values})
+        # XY charts need independent x-coordinate verification, not just a Y/category comparison.
+        xml_series = chart._chartSpace.xpath(".//*[local-name()='scatterChart']//*[local-name()='ser']")
+        for index, nodes in enumerate(xml_series):
+            points = nodes.xpath("./*[local-name()='xVal']//*[local-name()='pt']")
+            if not points:
+                continue
+            x_values = [float(pt.xpath("./*[local-name()='v']")[0].text) for pt in points]
+            if index < len(series):
+                series[index]["x_values"] = x_values
         signature: dict[str, Any] = {"kind": "chart", "chart_type": str(chart.chart_type),
                                      "categories": categories, "series": series}
         try:
@@ -877,6 +927,13 @@ def build(args: argparse.Namespace) -> int:
             if visual.get("source_shape") is not None:
                 verification = verify_requested_visual(visual, source_slide, migration_report, slide, slide_id, source_index)
                 slide_report["objects"].append({"purpose": f"visual[{visual_index}]", **verification})
+                if visual.get("caption"):
+                    caption_shape = find_placeholder(slide, visual.get("caption_placeholder")) if visual.get("caption_placeholder") else None
+                    if caption_shape is None:
+                        raise ValueError(f"Source-shape caption on {slide_id} requires an actual caption_placeholder; native source geometry is not silently discarded")
+                    set_shape_text(caption_shape, [str(visual["caption"])], float(style.get("caption_pt", 12)))
+                    slide_report["objects"].append({"purpose": f"visual[{visual_index}]_caption", "shape": caption_shape.name,
+                                                    "placeholder": True, "text": str(visual["caption"])})
                 continue
             image_path = Path(visual.get("path", ""))
             if not image_path.is_absolute():
@@ -895,16 +952,15 @@ def build(args: argparse.Namespace) -> int:
                     box = placeholder if placeholder is not None else find_placeholder(slide, visual.get("geometry_from", "body"))
             if box is None:
                 raise ValueError(f"No picture placeholder, shared region or explicit geometry for visual on {slide_id}")
+            box, caption_shape, caption_record = attach_caption(
+                slide, visual, box, slide_spec, f"visual[{visual_index}]")
+            if caption_record is not None:
+                slide_report["objects"].append(caption_record)
             picture, geometry_record = insert_picture_contain(slide, placeholder, image_path, box, visual.get("fit", "contain"))
             slide_report["objects"].append({"purpose": f"visual[{visual_index}]", "shape": picture.name,
                                             "source": str(image_path), "source_sha256": sha256(image_path), **geometry_record})
-            if visual.get("caption"):
-                caption_selector = visual.get("caption_placeholder")
-                caption_shape = find_placeholder(slide, caption_selector) if caption_selector else None
-                if caption_shape is not None:
-                    set_shape_text(caption_shape, [visual["caption"]], float(style.get("caption_pt", 12)))
-                else:
-                    slide_report["warnings"].append("Caption carried in evidence/notes; no dedicated caption placeholder was available")
+            if caption_record is not None and caption_shape is not None:
+                slide_report["objects"][-2]["placeholder"] = bool(caption_shape.is_placeholder)
         for kind, collection, creator in (("table", slide_spec.get("tables", []), "table"), ("chart", slide_spec.get("charts", []), "chart")):
             for object_index, object_spec in enumerate(collection):
                 placeholder = find_placeholder(slide, object_spec.get("placeholder", "body"))
@@ -914,12 +970,17 @@ def build(args: argparse.Namespace) -> int:
                     box = shared_regions.get((kind, object_index)) or placeholder
                 if box is None:
                     raise ValueError(f"No declared placeholder, shared region or explicit geometry for native {kind} on {slide_id}")
+                box, caption_shape, caption_record = attach_caption(
+                    slide, object_spec, box, slide_spec, f"{kind}[{object_index}]")
                 if creator == "table":
                     shape = add_native_table(slide, object_spec, box, float(style.get("table_pt", 14)))
                 else:
                     shape = add_native_chart(slide, object_spec, box)
                 slide_report["objects"].append({"purpose": f"{kind}[{object_index}]", "shape": shape.name,
                                                 "editable_native_object": True, "placeholder_geometry_only": True})
+                if caption_record is not None:
+                    slide_report["objects"].append(caption_record)
+                    slide_report["objects"][-1]["placeholder"] = bool(caption_shape.is_placeholder)
         footer_shape = find_placeholder(slide, "footer")
         if footer_shape is not None and slide_spec.get("show_sources", True):
             set_shape_text(footer_shape, [citation_text(slide_spec)], float(style.get("footer_pt", 9)))
