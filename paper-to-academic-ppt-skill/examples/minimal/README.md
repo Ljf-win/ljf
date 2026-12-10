@@ -47,7 +47,7 @@ python3 scripts/validate_outputs.py \
   --work "$RUN/work" --output "$RUN/output"
 ```
 
-Open or image-inspect `$RUN/output/rendered/contact_sheet.png` and the individual PNGs. If every page was actually viewed, write `$RUN/output/visual_review.json` with `actually_viewed: true`, the real inspection method, `reviewed_pages: [1, 2]`, and all observed issues. Do not mark pages viewed through a copied example or by inference from a zero LibreOffice exit code.
+Open or image-inspect `$RUN/output/rendered/contact_sheet.png` and the individual PNGs. If every page was actually viewed, write `$RUN/output/visual_review.json` with the current PPTX `deck_sha256`, `actually_viewed: true`, the real inspection method, `reviewed_pages: [1, 2]`, one distinct `page_observations` entry per slide, and all observed issues. Do not mark pages viewed through a copied example or by inference from a zero LibreOffice exit code. A deck edit requires a new render, review and hash.
 
 The example intentionally uses no supplied template, so `master_layout_preservation` remains a warning. A real template-mandated run must not set `allow_no_template: true`.
 

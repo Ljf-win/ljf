@@ -6,7 +6,8 @@ Work from the specific error and the actual files. Do not retry an unchanged fai
 
 | Symptom | Diagnosis/action | Honest output state |
 |---|---|---|
-| `python-pptx`, `pymupdf`, or Pillow missing | Run `check_runtime.py`; install pinned packages if network/install permission exists; otherwise record exact missing dependency | Do not claim a built/rendered deck if it was not produced |
+| `python-pptx` or Pillow missing | Run `check_runtime.py`; install pinned packages if network/install permission exists; otherwise record exact missing dependency | Do not claim a built deck or inspected contact sheet if it was not produced |
+| `pymupdf` missing | Install the pinned package when permitted for indexing/source rendering. For final deck PNG export only, `render_deck.py` can use actual Poppler `pdftoppm` and verify page count with `pdfinfo` | Record the real fallback engine; if no actual PDF-to-PNG engine works, required previews remain missing |
 | `soffice` and `libreoffice` absent | Locate the case's declared `office-renderer` in `environment/resources.yaml`; do not assume a command name | Editable artifacts may be partial; required PDF/PNG are explicitly missing |
 | Renderer hangs or crashes | Inspect `rendered/render_manifest.json` and actual exit code/time; avoid concurrent LibreOffice profiles; reduce only unnecessary rendering load | Old previews do not prove the current PPTX renders; rerender after a real fix |
 | OCR executable/resource absent | Check resources.yaml and `check_runtime.py`; retain source page renders for inspection | Mark low-text/unread pages and unsupported claims; do not invent OCR text |
@@ -60,6 +61,10 @@ Select another **actual** layout with appropriate title/body/footer geometry. A 
 
 Shorten a topic title into a narrower evidence-backed claim, remove secondary bullets, or split only when hard count allows. For tables, preserve selected source rows only with an explicit “selected rows” label and exact values, or crop the full table at readable resolution. Never summarize away units/conditions or silently change a cell.
 
+### Native table/chart data rejection
+
+Check that `source_id` occurs in a same-page claim's evidence and that the exact quote supports every displayed/stored number. Table rows must match `columns`; each chart series needs one finite numeric value per category. A derived native value needs a calculated claim and complete source-input calculation. Otherwise use the original sourced figure/table image. Save/reopen validation compares actual cells and chart series with the plan; it does not certify axis semantics or visual legibility, which still require rendered-page review.
+
 ### Missing fonts/substituted glyphs
 
 `render_manifest.json` records requested typefaces, fontconfig resolution and candidates. Inspect actual PNGs for CJK tofu, bullet replacement, Greek/math glyph errors and line-wrap shifts. A metrically compatible substitute can still be usable, but this is an actual visual judgment. If task permits installing a legitimate supplied font, install and rerender; otherwise document substitution and do not change global template fonts merely to conceal it.
@@ -72,9 +77,10 @@ Check cover/agenda/section/sample/retained original pages. Remove only explicit 
 
 - `possible_text_overflow_estimate`: estimated from real text, font size and shape width; confirm at final render. Edit text/layout instead of simply forcing smaller fonts.
 - `possible_shape_overlap`: heuristic on content-bearing shapes; intended image/caption adjacency is not an overlap, but any actual covering/clipping needs repair.
+- `evidence_annotation_overlap`: blocking intersection of the named visual-caption and source-note boxes. Restore separate vertical regions and rerender; do not dismiss this as a generic overlap heuristic.
 - `numeric_unit_audit`: flags tokens requiring comparison with source; inspect sign/unit/precision/condition. Derived values need a complete calculation entry.
 - `font_resolution_visual_check`: common on Linux because Office theme fonts may be substituted; inspect real glyphs and wrapping rather than editing the report to remove the warning.
-- `rendered_visual_review`: no credible record that every page was viewed. If no image viewer exists, keep the limitation; never claim visual verification from object coordinates alone.
+- `rendered_visual_review`: no credible record that every page was viewed, per-page observations are incomplete, or the review is not bound to the current deck hash. Rerender and review after every deck edit. A stale hash is blocking. If no image viewer exists, keep the limitation; never claim visual verification from object coordinates alone.
 
 Mechanical checks cannot certify scientific correctness, speaker performance, or final appearance. Conversely, do not equate a renderer/font warning with a result-free run: retain the actual complete artifacts and explain the resolved/residual issue precisely.
 

@@ -14,13 +14,15 @@
 - `scripts/paper_index.py`：真实 PDF 的逐页文本、块坐标、候选图题、图片清单；源页渲染与保真裁图。
 - `scripts/inspect_deck.py`：实际模板/起始 deck 的母版、版式、占位符、对象与备注检查。
 - `scripts/build_deck.py`：从 Agent 编写的证据优先大纲生成可编辑 PPTX；支持 `update / retain / append`，嵌入讲稿，生成证据表和版本记录。
-- `scripts/render_deck.py`：LibreOffice 实际导出 PDF，逐页生成 PNG 和联系表；记录命令、版本、哈希与字体解析。
+- `scripts/native_visuals.py`：仅由显式、同页证据绑定的数值创建原生 PowerPoint 表格或分类图表；保存重开后逐单元格/系列核对。通用原生对象实现适配自同账号公开 `academic-slide-evidence` 的 MIT 许可代码（公开提交 `4eca3f05346edf03900e5145be29a6649207ac86`），许可保留在 `LICENSE.txt`；未复用其他任务的输入、答案或评分记录。
+- `scripts/render_deck.py`：LibreOffice 实际导出 PDF，逐页生成 PNG 和联系表；优先 PyMuPDF，缺失时使用真实 Poppler `pdftoppm` 并以 `pdfinfo` 独立核对页数；记录命令、版本、引擎、哈希与字体解析。
 - `scripts/validate_outputs.py`：逐条引句回放、数字/单位审计、备注/页数/可编辑性/几何与真实预览关联检查。
 - `scripts/case_io.py`：启动 partial、原始 `output_contract` 字段投影、状态/文件一致性和最终 SHA-256 清单。
 - `scripts/check_runtime.py`：实际依赖和资源探测，不虚构安装状态。
+- `scripts/run_pipeline.py`：一键串联 bootstrap → 证据预检 → 构建 → 渲染 → QA → finalize，让受限预算的 harness 用一条命令得到契约完整的 `result.json`；`complete` 只在构建、真实渲染、QA 和全部契约字段都成立时才选择。
 - `assets/slide_plan.schema.json`：可复用的页级主张、证据、版式、时间、备注和不确定性字段规范；另附空白主线工作表与证据表表头。
 - `references/`：主线和页序设计、证据方法、契约生命周期、异常处理、真实自测范围及同输入公平对照协议。单运行 `run_metrics` 区分实测墙钟/渲染时间与无法得到的模型请求、人工修改页数和基线结论。
-- `examples/minimal/`：明确标注为 synthetic / example only 的一组最小输入、调用方式、payload 与示意输出。
+- `examples/minimal/`：明确标注为 synthetic / example only 的一组最小输入、调用方式、payload 与示意输出；`examples/native-data/` 演示原生表格/分类图表的证据绑定接口。
 
 ### 单次案例调用
 
@@ -30,10 +32,8 @@
 2. 运行 `check_runtime.py`、`case_io.py bootstrap`、`inspect_deck.py`，先写入诚实的 partial 状态。
 3. 运行 `paper_index.py index/render/crop`，读原论文形成贡献主线；不得从标题或领域标签补造材料。
 4. 在大纲中先绑定每条主张的原文件、PDF 物理页、图表/章节、逐字引句，再写页面短语和独立讲稿；对起始 deck 显式选择更新、保留或新增。
-5. 运行 `build_deck.py` 得到 PPTX、`evidence_map.json/.csv`、`page_gold_standard.json`、讲稿和版本记录。
-6. 运行 `render_deck.py` 得到当前 PPTX 对应的真实 PDF/PNG；逐张查看并记录实际发现的问题。
-7. 运行 `validate_outputs.py`，先修正来源/事实/备注，再修正溢出/重叠/字体；不能用缩小到不可读的字号掩盖信息过量。
-8. 用 `case_io.py finalize` 保留每个原始契约字段、来源、状态、不确定性与修改记录；最终结果复核后刷新产物清单。
+5. 运行 `run_pipeline.py --finalize` 一条命令完成 bootstrap → 证据预检 → `build_deck.py` → `render_deck.py` → `validate_outputs.py` → `case_io.py finalize`；若某步失败，按 `references/workflow.md` 用单个脚本修复后重跑该步。
+6. 读取 `pipeline_summary.json`、`qa_report.json` 与逐页 PNG，实际复核数字/单位、图表归属、溢出、重叠和字体替换；不能用缩小到不可读的字号掩盖信息过量。
 
 ### 输入、输出与适用范围
 
@@ -50,6 +50,9 @@
 开发阶段实际做了合成输入的端到端与异常分支验证，用于排除不会运行、假证据或假预览问题：
 
 - 两页非科研最小例子真实走过构建、可重开、LibreOffice 导出、逐页 PNG、图片查看、原始契约合并和最终产物哈希复核。
+- 新增两页原生对象合成 fixture：一页分类柱图、一页表格；最终 PPTX 含一个 chart 部件及嵌入 workbook、一个原生 table，重开后数据完全一致。两个最终逐页 PNG 均实际查看，图注与来源区分离。首轮渲染曾发现图注与来源区重叠，修复内容区上界后复测通过；旧 deck 反例会被 `evidence_annotation_overlap` 阻断。
+- 原生对象负例中，不在引文中的 `99.9` 被证据完整性检查阻断，列数不匹配的表格被构建器拒绝；过期 visual-review 哈希也被拒绝。原生对象同时在一套实际合成母版/11 个布局上完成构建与真实渲染。
+- 当前环境无 PyMuPDF 时，最小例子、PDF/模板和起始 deck 路径均通过真实 `pdftoppm` 导出，并由 `pdfinfo` 独立核对 PDF 页数；没有把缺库记为渲染成功。
 - 四页明确标注的软件测试 PDF 完成页级索引、图页渲染、裁图、数值引句绑定和实际母版上的两栏排版；渲染图核对了单位、来源脚注和纵横比。
 - 实际两页起始 deck 验证一页 update、一页 retain，母版和布局数量不变。
 - 加密 PDF、模板样例页歧义、原始契约缺字段、错误源路径分别被对应工具识别并以非零状态拒绝，而不是写成完整成功。

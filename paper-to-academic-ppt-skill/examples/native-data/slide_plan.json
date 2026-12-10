@@ -1,0 +1,115 @@
+{
+  "schema_version": "slide-plan/v1",
+  "deck": {
+    "case_id": "synthetic-native-data-only",
+    "presentation_title": "Synthetic native data objects",
+    "template": null,
+    "starting_deck": null,
+    "allow_no_template": true,
+    "slide_width_inches": 13.333,
+    "slide_height_inches": 7.5,
+    "slide_count": 2,
+    "audience": "Software testers",
+    "duration_minutes": 2,
+    "language": "en",
+    "uncertainty": ["All values are synthetic and are used only to test editable PowerPoint objects."]
+  },
+  "slides": [
+    {
+      "slide_id": "S01",
+      "slide_type": "content",
+      "action": "append",
+      "layout": "full_visual",
+      "title": "Treatment exceeds Control in the synthetic comparison",
+      "takeaway": "Treatment is 18.5 versus 12.5 for Control under condition A.",
+      "timing_seconds": 60,
+      "bullets": [],
+      "claims": [
+        {
+          "claim_id": "S01-C01",
+          "statement": "Treatment is 18.5 versus 12.5 for Control under condition A.",
+          "status": "supported",
+          "transformation": "verbatim",
+          "calculation": null,
+          "evidence": [
+            {
+              "source_id": "S01-E01",
+              "source_path": "examples/native-data/source.md",
+              "pdf_page": 1,
+              "locator": "Synthetic source sentence 2",
+              "exact_quote": "Under condition A, Control was 12.5 and Treatment was 18.5.",
+              "evidence_type": "text",
+              "extraction": "plain_text",
+              "support": "direct"
+            }
+          ]
+        }
+      ],
+      "visual": {
+        "kind": "native_chart",
+        "role": "experimental_data",
+        "source_id": "S01-E01",
+        "caption": "Synthetic values under condition A; editable categorical chart, not an XY scatter.",
+        "categories": ["Control", "Treatment"],
+        "series": [{"name": "Toy value", "values": [12.5, 18.5]}],
+        "chart_type": "column",
+        "legend": false,
+        "value_axis_title": "Toy value"
+      },
+      "uncertainty": ["Synthetic data only."],
+      "speaker_notes": {
+        "talk_track": "This page checks that two explicit synthetic values survive as an editable categorical chart. It makes no claim about a real experiment, effect size, uncertainty, or significance.",
+        "transition": "The next page carries the same source values into an editable table to test cell-level round-trip fidelity.",
+        "emphasis": "Read the two values only under condition A; do not generalize beyond this software fixture.",
+        "qa_backup": "The exact supporting sentence is in the synthetic source file and the evidence map."
+      }
+    },
+    {
+      "slide_id": "S02",
+      "slide_type": "content",
+      "action": "append",
+      "layout": "full_visual",
+      "title": "The same synthetic values remain editable as table cells",
+      "takeaway": "Table 1 records Control as 12.5 and Treatment as 18.5.",
+      "timing_seconds": 60,
+      "bullets": [],
+      "claims": [
+        {
+          "claim_id": "S02-C01",
+          "statement": "Table 1 records Control as 12.5 and Treatment as 18.5.",
+          "status": "supported",
+          "transformation": "verbatim",
+          "calculation": null,
+          "evidence": [
+            {
+              "source_id": "S02-E01",
+              "source_path": "examples/native-data/source.md",
+              "pdf_page": 1,
+              "locator": "Synthetic Table 1",
+              "exact_quote": "Table 1. Control, 12.5; Treatment, 18.5. Values are synthetic.",
+              "evidence_type": "table",
+              "extraction": "plain_text",
+              "support": "direct"
+            }
+          ]
+        }
+      ],
+      "visual": {
+        "kind": "native_table",
+        "role": "table",
+        "source_id": "S02-E01",
+        "caption": "Synthetic Table 1; every cell remains editable and is checked after reopening the PPTX.",
+        "columns": ["Condition", "Value"],
+        "rows": [["Control", "12.5"], ["Treatment", "18.5"]],
+        "font_size": 16
+      },
+      "uncertainty": ["Synthetic data only."],
+      "speaker_notes": {
+        "talk_track": "This second view deliberately uses the same two fixture values in a native table. The audit compares every displayed cell with the source-bound plan after the presentation is saved and reopened.",
+        "transition": "",
+        "emphasis": "Editability here means native table cells; the values are not inferred from an image.",
+        "qa_backup": "The table is backed by the exact synthetic Table 1 sentence, with no statistical interpretation."
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ from pptx.enum.text import MSO_AUTO_SIZE
 
 from paper_index import normalize_for_match, compact_for_match
 from deck_styles import inherited_font_size_pt
+from native_visuals import native_value_audit_text, validate_native_visual
 
 NUMBER_RE = re.compile(
     # Final look-ahead accepts units such as '%' where \b would fail after a symbol.
@@ -139,6 +140,42 @@ def record_numeric_audits(text: str, claims: list[dict], slide_number: int, obje
             warnings.append(f"S{slide_number:02d}/{'+'.join(filter(None, claim_ids))}/{object_kind}: numeric token {token!r} not visible in attached quote; verify value, sign, precision, unit and condition")
 
 
+FIGTAB_REF_RE = re.compile(r"\b(figs?\.?|figures?|tables?)\s*(\d+(?:\s*[,&]\s*\d+)*)", re.IGNORECASE)
+
+
+def _referenced_figtab(text: str) -> set[tuple[str, str]]:
+    """Return {(kind, number)} referenced in visible text, kind in {'figure','table'}."""
+    out = set()
+    for match in FIGTAB_REF_RE.finditer(text or ""):
+        word = match.group(1).lower()
+        kind = "table" if word.startswith("tab") else "figure"
+        for number in re.split(r"[,&]", match.group(2)):
+            number = number.strip()
+            if number:
+                out.add((kind, number))
+    return out
+
+
+def _indexed_figtab(indices: list[dict]) -> set[tuple[str, str]]:
+    """Return every figure/table number the paper index actually located."""
+    out = set()
+    for index in indices:
+        data = index.get("data", index) if isinstance(index, dict) else index
+        for page in (data.get("pages", []) or []):
+            for caption in page.get("caption_candidates", []):
+                kind = str(caption.get("kind", "")).lower()
+                if "table" in kind:
+                    kind = "table"
+                elif "figure" in kind or "fig" in kind:
+                    kind = "figure"
+                else:
+                    continue
+                number = str(caption.get("number", "")).strip()
+                if number:
+                    out.add((kind, number))
+    return out
+
+
 def validate_evidence(plan: dict, indices: list[dict], checks: Checks) -> list[dict]:
     errors = []
     warnings = []
@@ -195,9 +232,31 @@ def validate_evidence(plan: dict, indices: list[dict], checks: Checks) -> list[d
         if visual_source_id and visual_source_id not in evidence_ids_on_slide:
             errors.append(f"S{number:02d}: visual.source_id {visual_source_id!r} is not attached to a claim on the same slide")
         if visual.get("kind", "none") != "none":
-            image_path = Path(visual.get("path", ""))
-            if not image_path.is_file():
-                errors.append(f"S{number:02d}: visual file missing: {image_path}")
+            kind = visual.get("kind")
+            if kind in {"native_table", "native_chart"}:
+                for error in validate_native_visual(visual):
+                    errors.append(f"S{number:02d}: {error}")
+                bound_claims = [claim for claim in slide.get("claims", [])
+                                if any(e.get("source_id") == visual_source_id for e in claim.get("evidence", []))]
+                audit_start = len(audits)
+                record_numeric_audits(native_value_audit_text(visual), bound_claims, number, kind, audits, warnings)
+                native_audits = audits[audit_start:]
+                unresolved_native = [row for row in native_audits if row["status"] == "requires_manual_numeric_check"]
+                if unresolved_native:
+                    errors.append(f"S{number:02d}: {kind} contains numeric value(s) absent from its bound source quote(s): "
+                                  + ", ".join(row["token"] for row in unresolved_native))
+                for row in native_audits:
+                    if row["status"] == "declared_derived_value":
+                        valid_derivation = any(claim.get("transformation") == "calculated" and str(claim.get("calculation") or "").strip()
+                                               for claim in bound_claims)
+                        if not valid_derivation:
+                            errors.append(f"S{number:02d}: {kind} derived value {row['token']!r} needs a calculated claim with an explicit calculation")
+                        else:
+                            warnings.append(f"S{number:02d}: independently recompute native derived value {row['token']!r} from the declared calculation before delivery")
+            else:
+                image_path = Path(visual.get("path", ""))
+                if not image_path.is_file():
+                    errors.append(f"S{number:02d}: visual file missing: {image_path}")
             if not visual.get("role"):
                 errors.append(f"S{number:02d}: visual role is missing; schematic/data distinction is required")
         for bullet in slide.get("bullets", []):
@@ -206,6 +265,19 @@ def validate_evidence(plan: dict, indices: list[dict], checks: Checks) -> list[d
     duplicate_claims = [key for key, value in seen_claims.items() if key and value > 1]
     if duplicate_claims:
         warnings.append(f"claim_id values are reused across slides; use slide-qualified IDs for unambiguous linkage: {duplicate_claims}")
+    if indices:
+        indexed = _indexed_figtab(indices)
+        referenced = set()
+        for slide in plan["slides"]:
+            for text in (slide.get("title", ""), slide.get("takeaway", "")):
+                referenced |= _referenced_figtab(text)
+            for bullet in slide.get("bullets", []):
+                referenced |= _referenced_figtab(bullet.get("text", ""))
+            for claim in slide.get("claims", []):
+                referenced |= _referenced_figtab(claim.get("statement", ""))
+        unmatched = sorted(referenced - indexed)
+        if unmatched:
+            warnings.append(f"figure/table references not located in the paper index; verify the number or bind the actual caption: {unmatched}")
     if errors:
         checks.add("evidence_integrity", "fail", errors)
     else:
@@ -286,9 +358,36 @@ def validate_pptx(plan: dict, pptx_path: Path, checks: Checks) -> dict:
     else:
         checks.add("master_layout_preservation", "warning", "Explicit no-template example; not valid when task.md mandates a template")
     note_issues = []
+    native_issues = []
+    native_expected = 0
+    annotation_overlaps = []
     geometry = []
     layout_warnings = []
     for number, slide in enumerate(prs.slides, 1):
+        plan_slide = plan["slides"][number - 1]
+        visual_spec = plan_slide.get("visual") or {}
+        if visual_spec.get("kind") in {"native_table", "native_chart"}:
+            native_expected += 1
+            expected_name = "Evidence_Native_Table" if visual_spec["kind"] == "native_table" else "Evidence_Native_Chart"
+            shape = next((item for item in slide.shapes if item.name == expected_name), None)
+            if shape is None:
+                native_issues.append({"slide": number, "issue": "native object missing after save/reopen"})
+            elif visual_spec["kind"] == "native_table":
+                if not getattr(shape, "has_table", False):
+                    native_issues.append({"slide": number, "issue": "expected native table is not a table"})
+                else:
+                    expected_cells = list(visual_spec.get("columns") or []) + [str(v) for row in visual_spec.get("rows") or [] for v in row]
+                    actual_cells = [cell.text for row in shape.table.rows for cell in row.cells]
+                    if actual_cells != expected_cells:
+                        native_issues.append({"slide": number, "issue": "native table cells differ from plan", "expected": expected_cells, "actual": actual_cells})
+            else:
+                if not getattr(shape, "has_chart", False):
+                    native_issues.append({"slide": number, "issue": "expected native chart is not a chart"})
+                else:
+                    actual_series = [list(series.values) for series in shape.chart.series]
+                    expected_series = [item["values"] for item in visual_spec.get("series") or []]
+                    if len(actual_series) != len(expected_series) or any(len(a) != len(e) or any(not math.isclose(float(x), float(y), rel_tol=0, abs_tol=1e-12) for x, y in zip(a, e)) for a, e in zip(actual_series, expected_series)):
+                        native_issues.append({"slide": number, "issue": "native chart series differ from plan", "expected": expected_series, "actual": actual_series})
         notes = slide.notes_slide.notes_text_frame.text if slide.has_notes_slide and slide.notes_slide.notes_text_frame else ""
         page_text = visible_text(slide)
         if len(notes.strip()) < 40 or "[Talk track" not in notes:
@@ -303,7 +402,9 @@ def validate_pptx(plan: dict, pptx_path: Path, checks: Checks) -> dict:
                     note_issues.append(f"S{number:02d}: talk track appears to repeat visible bullets (similarity={ratio:.2f})")
         for shape in slide.shapes:
             left, top, width, height = (int(getattr(shape, attr, 0) or 0) for attr in ("left", "top", "width", "height"))
-            has_content = (getattr(shape, "has_text_frame", False) and bool(shape.text.strip())) or shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+            has_content = ((getattr(shape, "has_text_frame", False) and bool(shape.text.strip()))
+                           or shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+                           or getattr(shape, "has_chart", False) or getattr(shape, "has_table", False))
             if has_content and (left < -12700 or top < -12700 or left + width > prs.slide_width + 12700 or top + height > prs.slide_height + 12700):
                 geometry.append({"slide": number, "shape": shape.name, "issue": "out_of_bounds", "box_emu": [left, top, width, height]})
             if getattr(shape, "has_text_frame", False) and shape.text.strip():
@@ -316,7 +417,9 @@ def validate_pptx(plan: dict, pptx_path: Path, checks: Checks) -> dict:
                 if shape.name in {"Editable_Body"} and max_font and max_font < 18:
                     geometry.append({"slide": number, "shape": shape.name, "issue": "body_font_below_18pt", "font_pt": max_font})
         # Check only content-bearing slide shapes; decorative/background groups are not flagged.
-        content_shapes = [shape for shape in slide.shapes if ((getattr(shape, "has_text_frame", False) and shape.text.strip()) or shape.shape_type == MSO_SHAPE_TYPE.PICTURE)]
+        content_shapes = [shape for shape in slide.shapes if ((getattr(shape, "has_text_frame", False) and shape.text.strip())
+                          or shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+                          or getattr(shape, "has_chart", False) or getattr(shape, "has_table", False))]
         for i, first in enumerate(content_shapes):
             for second in content_shapes[i + 1:]:
                 if first == slide.shapes.title or second == slide.shapes.title:
@@ -328,6 +431,21 @@ def validate_pptx(plan: dict, pptx_path: Path, checks: Checks) -> dict:
                 if overlap / smaller > 0.35:
                     layout_warnings.append({"slide": number, "first": first.name, "second": second.name,
                                             "overlap_fraction_of_smaller": round(overlap / smaller, 2)})
+        caption = next((shape for shape in slide.shapes if shape.name == "Evidence_Visual_Caption"), None)
+        source_note = next((shape for shape in slide.shapes if shape.name == "Evidence_Source_Note"), None)
+        if caption is not None and source_note is not None:
+            overlap_width = max(0, min(caption.left + caption.width, source_note.left + source_note.width) - max(caption.left, source_note.left))
+            overlap_height = max(0, min(caption.top + caption.height, source_note.top + source_note.height) - max(caption.top, source_note.top))
+            if overlap_width and overlap_height:
+                annotation_overlaps.append({"slide": number, "caption_box": [caption.left, caption.top, caption.width, caption.height],
+                                            "source_note_box": [source_note.left, source_note.top, source_note.width, source_note.height]})
+    if native_expected:
+        checks.add("native_visual_data_round_trip", "fail" if native_issues else "pass",
+                   native_issues or f"{native_expected} native table/chart object(s) retained their planned cells/series after save/reopen")
+    if annotation_overlaps:
+        checks.add("evidence_annotation_overlap", "fail", annotation_overlaps)
+    else:
+        checks.add("evidence_annotation_overlap", "pass", "Visual captions and source notes occupy disjoint boxes")
     if note_issues:
         checks.add("speaker_notes", "fail", note_issues)
     else:
@@ -357,14 +475,26 @@ def validate_render(pptx_path: Path, pdf_path: Path, png_dir: Path, output: Path
     if not pdf_path.is_file() or sha256_file(pdf_path) != manifest.get("pdf_sha256"):
         checks.add("rendered_pdf", "fail", "PDF missing or hash differs from render manifest")
     else:
+        page_count = None
+        verifier = None
+        parser_error = None
         try:
             import fitz
             doc = fitz.open(pdf_path)
             page_count = doc.page_count
             doc.close()
-            checks.add("rendered_pdf_page_count", "pass" if page_count == expected_pages else "fail", {"actual": page_count, "expected": expected_pages})
+            verifier = "PyMuPDF"
         except Exception as exc:
-            checks.add("rendered_pdf", "fail", f"Cannot parse rendered PDF: {exc}")
+            parser_error = f"{type(exc).__name__}: {exc}"
+            if isinstance(manifest.get("pdfinfo_page_count"), int):
+                page_count = manifest["pdfinfo_page_count"]
+                verifier = "pdfinfo_in_render_manifest"
+        if page_count is not None:
+            checks.add("rendered_pdf_page_count", "pass" if page_count == expected_pages else "fail",
+                       {"actual": page_count, "expected": expected_pages, "verifier": verifier, "primary_parser": parser_error})
+        else:
+            checks.add("rendered_pdf_page_count", "warning",
+                       {"reason": "No PyMuPDF or pdfinfo page count available; PDF hash and PNG count remain separately checked", "primary_parser": parser_error})
     images = sorted(png_dir.glob("slide_[0-9][0-9][0-9].png"))
     if len(images) != expected_pages:
         checks.add("rendered_png_count", "fail", {"actual": len(images), "expected": expected_pages})
@@ -399,17 +529,30 @@ def validate_render(pptx_path: Path, pdf_path: Path, png_dir: Path, output: Path
     return manifest
 
 
-def validate_visual_review(output: Path, expected: int, checks: Checks) -> None:
+def validate_visual_review(output: Path, expected: int, deck_sha256: str, checks: Checks) -> None:
     path = output / "visual_review.json"
     if not path.is_file():
         checks.add("rendered_visual_review", "warning", "visual_review.json absent; actual PNGs exist but no image-level review was recorded")
         return
     review = read_json(path)
     pages = review.get("reviewed_pages") or []
-    if review.get("actually_viewed") is True and len(pages) == expected and review.get("method"):
-        checks.add("rendered_visual_review", "pass", {"pages": pages, "method": review["method"], "issues": review.get("issues", [])})
+    observations = review.get("page_observations") or []
+    observed_slides = [row.get("slide") for row in observations if isinstance(row, dict)]
+    observations_complete = (len(observations) == expected and set(observed_slides) == set(range(1, expected + 1))
+                             and all(str(row.get("observation", "")).strip() for row in observations if isinstance(row, dict)))
+    hash_matches = review.get("deck_sha256") == deck_sha256
+    complete = (review.get("actually_viewed") is True and sorted(pages) == list(range(1, expected + 1))
+                and bool(review.get("method")) and observations_complete and hash_matches)
+    if complete:
+        checks.add("rendered_visual_review", "pass", {"pages": pages, "method": review["method"], "issues": review.get("issues", []),
+                                                       "deck_sha256": deck_sha256, "page_observations": len(observations)})
     else:
-        checks.add("rendered_visual_review", "warning", "Review record does not establish that every rendered page was actually viewed")
+        status = "fail" if review.get("deck_sha256") and not hash_matches else "warning"
+        checks.add("rendered_visual_review", status, {
+            "reason": "Review must cover every page, include one observation per page, and bind the current deck hash",
+            "pages": pages, "expected_pages": list(range(1, expected + 1)),
+            "page_observations_complete": observations_complete, "deck_hash_matches": hash_matches,
+        })
 
 
 def validate_result_contract(result_path: Path, work: Path, checks: Checks) -> None:
@@ -469,7 +612,7 @@ def main() -> int:
         else:
             checks.add("editable_pptx", "pass", "PPTX reopened by python-pptx and remains an editable Office package")
         render_manifest = validate_render(pptx, pdf, Path(args.png_dir).resolve(), output, plan["deck"]["slide_count"], checks)
-        validate_visual_review(output, plan["deck"]["slide_count"], checks)
+        validate_visual_review(output, plan["deck"]["slide_count"], sha256_file(pptx) if pptx.is_file() else "", checks)
         result_path = Path(args.result).resolve() if args.result else output / "result.json"
         if args.require_result:
             if result_path.is_file():

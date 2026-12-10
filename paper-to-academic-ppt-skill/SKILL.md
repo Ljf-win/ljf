@@ -1,17 +1,32 @@
 ---
 name: paper-to-academic-ppt
-description: >-
-  Turn an actual research paper, PDF, or source materials into an editable academic
-  PPTX with a contribution-led slide narrative, per-claim/per-page evidence mapping,
-  distinct speaker notes, template/starting-deck preservation, and real PDF/PNG render QA.
-  Use for 论文转学术PPT、文献汇报、组会/会议答辩幻灯片、按给定母版修改科研演示.
-  Not for a literature answer without slides, manuscript polishing, de novo scientific
-  illustration, poster creation, or a deck unconstrained by source evidence.
+description: Turn an actual research paper, PDF, or source materials into an editable academic PPTX with a contribution-led slide narrative, per-claim/per-page evidence mapping, distinct speaker notes, template/starting-deck preservation, and real PDF/PNG render QA. Use for 论文转学术PPT、文献汇报、组会/会议答辩幻灯片、按给定母版修改科研演示. Not for a literature answer without slides, manuscript polishing, de novo scientific illustration, poster creation, or a deck unconstrained by source evidence.
 ---
 
 # Paper to academic PPT: evidence before layout
 
 把论文转成能够讲解、逐页追溯、继续编辑且通过真实渲染检查的学术演示。核心不是摘要分页，而是先建立**贡献主线与证据台账**，再把这些映射到实际母版和讲稿。
+
+## Deterministic run order (follow this, do not skip)
+
+The steps below are the minimal path. The Agent does the scientific reading and writes two files; everything else is one deterministic command. Every step writes recoverable state so a timeout still leaves a valid `result.json`.
+
+1. `check_runtime.py` → real installed tools/deps (stdlib only; never crashes on missing packages).
+2. `paper_index.py index/render/crop` → page-level text/blocks/captions plus source page images for actual reading.
+3. Write `/app/work/narrative.md` then `/app/work/slide_plan.json` (contribution-first, evidence-bound, template-faithful). This is the only scientific-authoring step.
+4. Run the whole deterministic chain with **one** command (bootstrap → evidence precheck → build → render → QA → finalize):
+
+```bash
+python3 /skills/weekly-skill/scripts/run_pipeline.py \
+  --plan /app/work/slide_plan.json \
+  --paper-index /app/work/paper_index/index.json \
+  --input-dir /input --work /app/work --output /app/output \
+  --finalize
+```
+
+Read `pipeline_summary.json`, the QA report and the rendered PNGs afterward. If a step failed, repair the plan or the affected input and re-run only that step with the individual script named in `references/workflow.md`; the earlier partial state stays recoverable.
+
+`run_pipeline.py --finalize` chooses `status=complete` only when the deck built, the real render produced `rendered/presentation.pdf`, QA reached `pass` or `pass_with_warnings`, and every original contract field is present; otherwise it finalizes `status=partial` with exact `missing_outputs`. A zero-failure exit is never a substitute for actually reading the rendered pages.
 
 ## When to invoke and nearest non-trigger
 
@@ -36,12 +51,12 @@ description: >-
 
 Resolve paths relative to the installed Skill root (officially `/skills/weekly-skill`).
 
-1. **Now**: `scripts/check_runtime.py`, then the full task/case/resources supplied by the case.
+1. **Now**: `scripts/check_runtime.py`, then the full task/case/resources supplied by the case. The one-command orchestration is `scripts/run_pipeline.py`.
 2. **Before planning**: `references/workflow.md` and `assets/slide_plan.schema.json`.
 3. **Before assigning scientific evidence**: `references/evidence-method.md`.
 4. **For template problems**: `references/troubleshooting.md`; inspect actual placeholders rather than relying on layout names.
 5. **Before writing result.json**: `references/output-contract.md`.
-6. **For a runnable interface demonstration only**: `examples/minimal/README.md`; every example is synthetic and is not a formal case answer.
+6. **For a runnable interface demonstration only**: `examples/minimal/README.md`; `examples/native-data/` additionally demonstrates source-bound editable tables/charts. Every example is synthetic and is not a formal case answer.
 
 ## Runtime interface
 
@@ -56,7 +71,7 @@ Official evaluator layout:
 /app/output/                 final editable/rendered/auditable deliverables
 ```
 
-Dependencies: Python 3.10+, `python-pptx==1.0.2`, `pymupdf==1.26.7`, Pillow, and LibreOffice for a complete real render. `pdftotext` is a degraded text-only fallback. PyYAML is optional for resource inventory. The tested runtime versions are recorded in `references/self-check.md`; if dependencies are already installed, do not reinstall them.
+Dependencies: Python 3.10+, `python-pptx==1.0.2`, Pillow, and LibreOffice for a complete real render. Use `pymupdf==1.26.7` for PDF indexing/rendering when available. If PyMuPDF is absent but Poppler is installed, `render_deck.py` uses real `pdftoppm` PNG conversion and independent `pdfinfo` page-count verification; it records the engine and does not fabricate a preview. `pdftotext` is a degraded text-only extraction fallback. PyYAML is optional for resource inventory. The tested runtime versions are recorded in `references/self-check.md`; if dependencies are already installed, do not reinstall them.
 
 ```bash
 python3 /skills/weekly-skill/scripts/check_runtime.py \
@@ -132,6 +147,8 @@ python3 /skills/weekly-skill/scripts/paper_index.py crop \
 
 The coordinates above illustrate syntax only; use bounds from the actual page. Keep relevant axes, units, legends, panel letters and conditions. If the source caption is inside the crop, do not repeat the same caption below it. When the figure cannot support the intended claim, replace the claim or use a text/table page—not an invented illustration.
 
+When the source explicitly supplies all values, `visual.kind=native_table` or `native_chart` creates editable PowerPoint cells or a categorical chart with an embedded workbook. Bind `visual.source_id` to same-page evidence and populate `columns/rows` or `categories/series`; preserve displayed precision with string table cells. Supported chart types are `column`, `bar`, `line`, `area`, and `pie`; categorical values are not an XY scatter. Native numeric values absent from the bound quote are blocking errors. Derived values require `transformation=calculated` plus an explicit calculation and still require independent recomputation. If values exist only in a bitmap, retain the source image instead of guessing data. See the synthetic `examples/native-data/slide_plan.json` interface example.
+
 ### 4. Author the evidence-first slide plan
 
 Create `/app/work/slide_plan.json` following `assets/slide_plan.schema.json`. Page count, audience and duration are hard constraints. A compact contribution-led sequence normally needs question → own method → decisive evidence → limitations → conclusion; cover/agenda/section pages count only when task rules allow them. Do not spend scarce pages on generic background or an unparsimonious outline.
@@ -177,16 +194,21 @@ After actually viewing all pages, write `/app/output/visual_review.json`:
 
 ```json
 {
-  "schema_version": "rendered-visual-review/v1",
+  "schema_version": "rendered-visual-review/v2",
+  "deck_sha256": "COPY_THE_CURRENT_PRESENTATION_PPTX_SHA256",
   "actually_viewed": true,
   "method": "Name the actual image/PDF viewer used and the files viewed",
   "reviewed_pages": [1, 2],
+  "page_observations": [
+    {"slide": 1, "observation": "Page-specific visible evidence, geometry and font checks"},
+    {"slide": 2, "observation": "A distinct observation from the actual second rendered page"}
+  ],
   "issues": [{"page": 2, "issue": "Actual remaining issue or empty list if none"}],
   "reviewer": "runtime_agent"
 }
 ```
 
-Replace the page list with every actual page. If image viewing is unavailable, set `actually_viewed: false`, list unviewed pages and leave a visible limitation; never copy a purported review record from an example.
+Replace the page list and observations with every actual page; each observation must describe that page, not a repeated generic sentence. Copy the deck hash from `template_version_record.json.output_sha256` or hash the final PPTX directly. A stale/mismatched hash is a QA failure; missing pages or observations remain an explicit warning. Any later deck edit invalidates the review: rerender, view the new pages and replace the hash/observations. If image viewing is unavailable, set `actually_viewed: false`, list unviewed pages and leave a visible limitation; never copy a purported review record from an example.
 
 ### 7. Run mechanical and evidence QA
 
@@ -259,6 +281,6 @@ The finalizer refuses absent contract fields, case ID mismatch, missing declared
 ## Scope, limitations and maintenance
 
 - Judgment of scientific meaning is performed by the runtime Agent on the actual sources. Scripts check structure, exact quote replay, explicit evidence relationships and rendering; they do not prove a paper's conclusions or certify scientific quality.
-- Original raster figures remain images within an otherwise editable deck. Editable native redraws, scientific figure beautification and publication-poster design are outside scope.
+- Original raster figures remain images within an otherwise editable deck. Native tables and categorical charts are available only from explicit source-bound values; scientific mechanism redraws, XY-scatter reconstruction from categories, figure beautification and publication-poster design remain outside scope.
 - A template with broken fonts, a scanned PDF without OCR, an encrypted PDF, or a missing renderer can prevent a complete result. Report the precise boundary instead of simulating output.
 - Versions, independent invocation, synthetic example and development self-check scope are documented under `references/` and `examples/minimal/`. No benchmark score or hidden-case gain is asserted by this Skill package.

@@ -23,6 +23,7 @@ from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from deck_styles import inherited_font_size_pt
+from native_visuals import add_native_visual, validate_native_visual
 
 REQUIRED_EVIDENCE = ("source_path", "pdf_page", "locator", "exact_quote")
 
@@ -286,7 +287,7 @@ def add_source_note(slide, text: str, prs: Presentation, top_override_inches=Non
     frame.word_wrap = True
     for paragraph in frame.paragraphs:
         set_run_size(paragraph, 10.5)
-    return bottom - inches(0.1)
+    return top - inches(0.1)
 
 
 def normalize_plan(plan: dict) -> list[str]:
@@ -364,7 +365,11 @@ def normalize_plan(plan: dict) -> list[str]:
                 errors.append(f"{slide['slide_id']}: transition to the next page is required")
         visual = slide.get("visual")
         if visual and visual.get("kind", "none") != "none":
-            if not visual.get("path"):
+            kind = visual.get("kind")
+            if kind in {"native_table", "native_chart"}:
+                for error in validate_native_visual(visual):
+                    errors.append(f"{slide['slide_id']}: {error}")
+            elif not visual.get("path"):
                 errors.append(f"{slide['slide_id']}: visual.path required; do not emit placeholder visuals")
             if not visual.get("role"):
                 errors.append(f"{slide['slide_id']}: visual.role required (experimental_data/schematic/method_diagram/table/photo/other)")
@@ -455,8 +460,9 @@ def place_slide_content(prs: Presentation, slide, spec: dict, base_has_body: boo
     visual = spec.get("visual") or {}
     has_visual = visual.get("kind", "none") != "none"
     if has_visual:
-        image_path = Path(visual["path"]).expanduser().resolve()
-        if not image_path.is_file():
+        native = visual.get("kind") in {"native_table", "native_chart"}
+        image_path = Path(visual["path"]).expanduser().resolve() if not native else None
+        if image_path is not None and not image_path.is_file():
             raise FileNotFoundError(f"Visual is missing: {image_path}; omit it and record the limitation instead")
         if layout_kind == "full_visual" or not spec.get("bullets"):
             x, w = inches(0.7), slide_width - inches(1.4)
@@ -469,7 +475,11 @@ def place_slide_content(prs: Presentation, slide, spec: dict, base_has_body: boo
             w = slide_width - x - inches(0.55)
             visual_y = y
             visual_h = max(inches(1.0), content_bottom - y - inches(0.6))
-        visual_record = add_picture_contain(slide, image_path, int(x), int(visual_y), int(w), int(visual_h))
+        if native:
+            visual_record = add_native_visual(slide, visual, (int(x), int(visual_y), int(w), int(visual_h)))
+        else:
+            visual_record = add_picture_contain(slide, image_path, int(x), int(visual_y), int(w), int(visual_h))
+            visual_record["kind"] = visual.get("kind")
         visual_record["role"] = visual["role"]
         visual_record["source_id"] = visual.get("source_id")
         visual_record["caption"] = visual.get("caption", "")
@@ -521,6 +531,8 @@ def export_text_artifacts(plan: dict, output: Path, slide_records: list[dict]) -
                     "exact_quote": evidence.get("exact_quote"),
                     "support": evidence.get("support", "direct"),
                     "visual_path": (built.get("visual") or {}).get("path"),
+                    "native_visual_data": ((built.get("visual") or {}).get("data")
+                                           if (built.get("visual") or {}).get("source_id") == evidence.get("source_id") else None),
                 }
                 evidence_rows.append(row)
                 source_rows.append(row)
