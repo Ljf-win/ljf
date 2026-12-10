@@ -49,9 +49,11 @@ Agent 亲自完成；脚本只做解析、校验、渲染、回读、导出。�
 
 ## Step 1 — 读输入，亲笔保底（1 次请求）
 
-1. 读 `/input/case.json` 与 task.md。确认：`case_id`、材料路径（PDF/文本/
-   已有 SVG/数据表）、图面约束（格式/尺寸/风格/期刊）、`output_contract`
-   （dict、list（字符串或 `{name}` 对象）、可能不存在）。
+1. **先 `ls -R /input` 看真实文件**，再读 `/input/case.json` 与 task.md
+   （有 `environment/resources.yaml` 也扫一眼工具清单）。确认：`case_id`、
+   材料路径（PDF/文本/已有 SVG/数据表）、图面约束（格式/尺寸/风格/期刊）、
+   `output_contract`（dict、list（字符串或 `{name}` 对象）、可能不存在）。
+   材料路径以实际文件为准，不按示例名假设。
 2. **立刻亲笔写** `/app/output/result.json` 保底版：case_id + 契约全部字段
    （有契约逐字段镜像；无契约用 references/output-schema.md §5 默认契约）+
    每字段 `null` + `null_reasons` + `status: "running"`。之后每个 Step 只
@@ -124,6 +126,13 @@ figures_tables（图表清单与页码）、SVG 元素清单（编辑案例用�
 **图表案例**：改写 `/app/work/data.json`（形状见 output-schema.md §4）——
 分类、系列、数值、error bar 逐项从材料转录，逐字保真；材料没写的
 （error bar 类型、归一化、对数轴）不写，进 uncertainty。
+
+**生物机制图的布局提示（强烈推荐）**：实体可加 `rank`（纵向层：配体 0 →
+受体 1 → 胞质 2–3 → 核 4）与 `lane`（同层列序）；组可加
+`kind: "compartment"`（细胞外/膜/胞质/核，画浅底虚线区室框）。给了 rank
+就走全局网格布局，区室与未分组节点自由交错；不给则自动带状布局。只写
+材料支持的区室归属，拿不准的区室不进 groups、进 uncertainty。细节见
+references/model-schema.md「布局提示」。
 
 深挖抽取判据与场景时读 `references/scenario-playbooks.md`。
 
@@ -210,12 +219,15 @@ python /skills/weekly-skill/scripts/assemble_result.py \
   --case /input/case.json --work /app/work --output /app/output
 ```
 
-   脚本从真实产物装配：`editable_source`（figure.svg + model/data.json）、
-   `exported_artifacts`（export_report 逐件）、`rendered_preview`（PNG 路径）、
-   `entity_relation_table`（实体/关系/组计数或图表系列计数 + 明细路径）、
-   `verification_report`（pass/fail/warn + verify.json 路径）、`sources`
-   （sha256）、`uncertainty`/`change_records`（你写的内容原样带出）、
-   `execution_log`；任何缺失字段保持 null + null_reasons。status 由脚本按
+   脚本从真实产物装配，**关键内容全量嵌入 result.json**（评审不开文件即可
+   复核）：`content_map`（实体/关系/组全表 + 逐字引文 + 定位）、
+   `compliance_checks`（逐条三元组 {item, template_value, applied, match}：
+   关系语义、实体名、数据映射、导出检查逐项）、`gates`（每阶段闸门状态
+   enforced/skipped_not_provided/not_found，没跑≠通过）、`render_evidence`
+   （导出证据逐字行）、外加 `editable_source`/`exported_artifacts`/
+   `rendered_preview`/`entity_relation_table`/`verification_report`/`sources`
+   /`uncertainty`(+`exceptions`)/`change_records`/`execution_log`；任何缺失
+   字段保持 null + null_reasons。status 由脚本按
    事实判定：verify fail=0 且导出全成且有 PNG → `complete`；有输出但不齐 →
    `partial`（附 status_reason）；只有保底 → `failed_render`。装配后校验：
 
