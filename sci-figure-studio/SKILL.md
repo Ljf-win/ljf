@@ -60,6 +60,9 @@ Agent 亲自完成；脚本只做解析、校验、渲染、回读、导出。�
    亲笔写，保底不等脚本。）
 3. 判定案例形态（task.md + 材料内容）：**生成示意图 / 生成图表 / 编辑已有
    SVG / 混合**。形态决定 Step 3–6 走哪条链。
+4. 可选环境探针（0 请求，约 10 秒）：`python /skills/weekly-skill/scripts/
+   selftest.py --work /app/work/selftest` 渲染最小示意图+图表并报告可用
+   后端（cairosvg/PIL/matplotlib/字体等）。第一次进新容器跑一下，后面不猜。
 
 **异常处置**：case.json 读不了 → result.json 写 `status: "failed_input"` +
 原因；材料路径不存在 → 记入 `uncertainty`，按存在的材料继续
@@ -98,10 +101,10 @@ figures_tables（图表清单与页码）、SVG 元素清单（编辑案例用�
 `/app/work/change_records.json`（`[{"step","change","why"}]` 数组）。
 
 **覆盖度自检（review.md 末段必写）**：材料相关段落里还有哪些候选陈述/
-实体/数值没进表？逐条列出并写原因（太含糊/缺方向/重复）。判卷看的是
-「材料→图稿」的完整性：漏掉有引文的显著关系比多画更伤分——**宁多勿漏**，
-同义合并进 uncertainty。图表案例：材料图表里每一列数值都必须出现在
-data.json，一个都不许漏。
+实体/数值没进表？逐条列出并写原因（太含糊/缺方向/重复）。目标是
+「材料里有明确引文支撑的关系都进表」——**不多也不少**：有引文的漏画是
+完整性缺口，没引文的硬凑是正确性硬伤。图表案例：材料图表里每一列数值
+都必须出现在 data.json，一个都不许漏；材料没写的数值一个都不许补。
 
 然后写 `/app/work/relation_table.json`（实体表 + 关系表 + 组，形状见
 `references/output-schema.md` §2）：
@@ -134,6 +137,10 @@ data.json，一个都不许漏。
 python /skills/weekly-skill/scripts/model_check.py /app/work/model.json
 ```
 
+写 model.json / data.json 时不必拘泥字段名：`model_check` 与两个渲染器会
+**自动归一化**常见变体（nodes/edges/links、from/source、to/target、quote/
+text、type 同义词如 phosphorylates→modifies、A→B 方向写法、数值字符串等），
+修复动作记录在输出的 `normalized` 字段里（只改形不改义，绝不替你编证据）。
 exit 0 = 干净（警告允许）。错误必须修（渲染器拒收）；警告
 （entity_no_evidence、direction_uncertain、cycle_in_rank_graph、
 canvas_expanded）是合法的科学状态：保留并带进 result.json，不许靠编造
@@ -181,11 +188,12 @@ python /skills/weekly-skill/scripts/verify_svg.py /app/work/model.json \
 
 ```bash
 python /skills/weekly-skill/scripts/export_svg.py /app/work/figure.svg \
-  -o /app/output --pdf --dpi 300 --model /app/work/model.json
+  -o /app/output --pdf --tiff --eps --dpi 300 --model /app/work/model.json
 ```
 
-写 `<name>_300dpi.png` + `<name>.pdf`，后端降级链 cairosvg → rsvg/inkscape →
-浏览器 headless → 模型重渲（PIL/matplotlib），**每次后端失败都记入报告**
+写 `<name>_300dpi.png` + `<name>.pdf`（+ `<name>_300dpi.tiff` 与
+`<name>.eps`，覆盖题面 PDF/EPS/SVG/TIFF/PNG 全格式），后端降级链 cairosvg →
+rsvg/inkscape → 浏览器 headless → 模型重渲（PIL/matplotlib），**每次后端失败都记入报告**
 （含 PNG 分辨率/白底检查、PDF 头/页面宽高比/字体嵌入检查；细节见
 references/export-presets.md）。把 figure.svg 和 model.json/data.json 拷进
 /app/output 作为可编辑主源；导出的 PNG 即渲染预览。
