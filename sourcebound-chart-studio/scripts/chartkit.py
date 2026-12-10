@@ -24,7 +24,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
 ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -283,14 +283,49 @@ def environment_report(input_dir, work):
             modules[name] = {"available": True, "version": str(getattr(module, "__version__", "unknown"))}
         except Exception as exc:
             modules[name] = {"available": False, "error": type(exc).__name__}
+    try:
+        fonts = font_environment()
+    except Exception as exc:
+        fonts = {"available": False, "error": type(exc).__name__, "message": str(exc)}
     resources = None
     for p in resource_candidates(input_dir, work):
         if p.is_file():
             resources = {"path": str(p), "text": p.read_text(encoding="utf-8-sig", errors="replace")[:60000]}
             break
     return {"checked_at": now(), "tools": tools, "python_modules": modules,
-            "resources_yaml": resources, "matplotlib_backend": "Agg (build)",
+            "fonts": fonts, "resources_yaml": resources, "matplotlib_backend": "Agg (build)",
             "note": "Availability is observed locally; no claim is made about unobserved tools."}
+
+
+def font_environment():
+    """Report which declared families exist and which actually cover common CJK glyphs."""
+    from matplotlib import font_manager
+    from matplotlib.ft2font import FT2Font
+    declared = default_style()["font_family"]
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    present, missing = [], []
+    for fam in declared:
+        if fam in {"sans-serif", "serif", "monospace"}:
+            continue
+        (present if fam in available else missing).append(fam)
+    probe = "合成组别任意单位对照处理基因蛋白表达误差"
+    cjk_capable, covered_probe, uncovered_probe = [], [], []
+    for fam in present:
+        try:
+            path = font_manager.findfont(font_manager.FontProperties(family=fam), fallback_to_default=False)
+            font = FT2Font(path)
+        except Exception:
+            continue
+        covered = [ch for ch in probe if font.get_char_index(ord(ch)) != 0]
+        if covered == list(probe):
+            cjk_capable.append(fam)
+        elif covered:
+            covered_probe.append({"family": fam, "covered": covered})
+        if not covered:
+            uncovered_probe.append(fam)
+    return {"declared_families_present": present, "declared_families_missing": missing,
+            "cjk_capable_families": cjk_capable, "partial_cjk_coverage": covered_probe,
+            "probe_characters": probe, "note": "Presence is an environment fact; rendered-glyph inspection of the final figure remains mandatory."}
 
 
 def cmd_init(args):
@@ -710,6 +745,65 @@ def safe_field_names(header):
             name=f"{base}_{n}";n+=1
         used.add(name);names.append(name)
     return names
+
+
+def cmd_check_pdf_quote(args):
+    """Verify transcribed literals against actual extracted PDF page text."""
+    pdf = Path(args.pdf)
+    if not pdf.is_file():
+        raise ChartError(f"PDF not found: {pdf}")
+    quotes = args.quote or []
+    if not quotes:
+        raise ChartError("Provide at least one --quote")
+    exe = shutil.which("pdftotext")
+    if not exe:
+        raise ChartError("pdftotext unavailable; PDF literal evidence cannot be checked mechanically")
+    pages = [args.page] if args.page else None
+    texts = {}
+    try:
+        if pages:
+            for page in pages:
+                cmd = [exe, "-f", str(page), "-l", str(page)]
+                if args.layout: cmd.append("-layout")
+                cmd += [str(pdf), "-"]
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                if proc.returncode: raise ChartError(f"pdftotext page {page} failed: {proc.stderr.strip()[:500]}")
+                texts[page] = proc.stdout
+        else:
+            cmd = [exe]
+            if args.layout: cmd.append("-layout")
+            cmd += [str(pdf), "-"]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if proc.returncode: raise ChartError(f"pdftotext failed: {proc.stderr.strip()[:500]}")
+            texts[None] = proc.stdout
+    except subprocess.TimeoutExpired:
+        raise ChartError("pdftotext timed out")
+    norm = lambda s: " ".join(s.split())
+    results = []
+    for literal in quotes:
+        entry = {"quote": literal, "normalized": norm(literal), "matched": False, "pages": [], "context": None}
+        for page, raw in texts.items():
+            needle = norm(literal)
+            hay = norm(raw)
+            idx = hay.find(needle)
+            if idx >= 0:
+                entry["matched"] = True
+                entry["pages"].append(page)
+                if entry["context"] is None:
+                    lo = max(0, idx - 40); hi = min(len(hay), idx + len(needle) + 60)
+                    entry["context"] = hay[lo:hi]
+        if not entry["matched"] and len(quotes) == 1 and pages is None:
+            # A multi-line literal can be broken by page boundaries even after normalization.
+            entry["note"] = "literal not found in extracted text; check the transcription against the rendered page"
+        results.append(entry)
+    evidence = {"status": "pass" if all(r["matched"] for r in results) else "fail",
+                "pdf": str(pdf), "pdf_sha256": sha256(pdf), "page_selection": pages or "all",
+                "layout_mode": bool(args.layout), "quotes": results,
+                "checked_at": now(), "note": "Extracted-text evidence only; rendered-page inspection remains mandatory."}
+    if args.output: dump(args.output, evidence)
+    print(json.dumps({"status": evidence["status"], "quotes": len(results),
+                      "matched": sum(1 for r in results if r["matched"])}, ensure_ascii=False))
+    return 0 if evidence["status"] == "pass" else 2
 
 
 def cmd_freeze_table(args):
@@ -2227,6 +2321,10 @@ def build_parser():
     sub=p.add_subparsers(dest="command",required=True)
     q=sub.add_parser("init",help="Inventory actual inputs and write contract-complete partial result.json")
     q.add_argument("--input",default="/input");q.add_argument("--output",default="/app/output");q.add_argument("--work",default="/app/work");q.set_defaults(func=cmd_init)
+    q=sub.add_parser("check-pdf-quote",help="Verify transcribed literals against actual PDF page text (pdftotext)")
+    q.add_argument("--pdf",required=True);q.add_argument("--page",type=int);q.add_argument("--layout",action="store_true")
+    q.add_argument("--quote",action="append",help="Exact literal to find in extracted text; repeat for each")
+    q.add_argument("--output",help="Evidence JSON path");q.set_defaults(func=cmd_check_pdf_quote)
     q=sub.add_parser("freeze-table",help="Mechanically freeze actual CSV/TSV/XLSX cells without inferring units or chart type")
     q.add_argument("--source",required=True);q.add_argument("--source-id",default="S1");q.add_argument("--table-id",default="T1")
     q.add_argument("--spec",help="Existing spec to extend; otherwise a new skeleton is created");q.add_argument("--output",required=True)

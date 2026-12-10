@@ -33,7 +33,7 @@ Keep three evidence states distinct: directly supported and plotted; unresolved/
 
 1. Run `init`; read actual `task.md`, `case.json`, inventory, environment report and every relevant material.
 2. Re-read the original `output_contract` and keep `/app/work/output_contract.snapshot.json` unchanged.
-3. Create one source-supported `chart_spec.json`. Use `references/spec-schema.md`; never copy example values. For CSV/TSV/XLSX, `freeze-table` mechanically preserves actual raw cells, typed values, source locations and hashes; supply reviewed units with repeated `--unit FIELD=UNIT`, then define panels from the task. It never infers scientific meaning.
+3. Create one source-supported `chart_spec.json`. Use `references/spec-schema.md`; never copy example values. For CSV/TSV/XLSX, `freeze-table` mechanically preserves actual raw cells, typed values, source locations and hashes; supply reviewed units with repeated `--unit FIELD=UNIT`, then define panels from the task. It never infers scientific meaning. PDF-derived literals are verified with `check-pdf-quote` against actual extracted page text and the evidence is retained.
 4. Run `build`. It validates the spec, rereads actual CSV/TSV/XLSX cells, constructs source-cell↔mark indexes, draws with Matplotlib, exports real files, checks containers and performs a semantic rerender.
 5. Inspect `figure.png` and `figure_pdf_preview.png` using an actual image/PDF viewing tool. Also inspect the SVG structure and source table. A container pass is not scientific approval.
 6. Repair the frozen spec/style when needed and rebuild. Do not patch a visible number only in the SVG.

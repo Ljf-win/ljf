@@ -160,6 +160,22 @@ def main():
         assert frozen_spec["tables"][0]["rows"][0]["cells"]["control"]=={"raw":"1.20","value":1.2,"unit":"a.u.","status":"present"}
         assert chartkit.audit_sources(frozen_spec)["status"]=="pass"
         record("freeze_table","actual CSV cells, hashes, raw precision and reviewed units are frozen mechanically")
+
+        # PDF-derived literal evidence: positive and negative matching against real extracted text.
+        pdfdir=root/"pdf_evidence";pdfdir.mkdir()
+        import matplotlib
+        matplotlib.use("Agg",force=True)
+        from matplotlib import pyplot as plt
+        pdfpath=pdfdir/"evidence.pdf"
+        fig,ax=plt.subplots(figsize=(4,3));ax.text(0.05,0.5,"GATA3 expression 12.4 a.u.");ax.axis("off");fig.savefig(pdfpath);plt.close(fig)
+        ev=pdfdir/"pdf_quote_ok.json"
+        code=chartkit.main(["check-pdf-quote","--pdf",str(pdfpath),"--page","1","--quote","GATA3 expression 12.4 a.u.","--output",str(ev)])
+        assert code==0 and chartkit.load(ev)["status"]=="pass" and chartkit.load(ev)["quotes"][0]["matched"]
+        ev2=pdfdir/"pdf_quote_miss.json"
+        code2=chartkit.main(["check-pdf-quote","--pdf",str(pdfpath),"--page","1","--quote","NFKB1","--output",str(ev2)])
+        assert code2==2 and chartkit.load(ev2)["status"]=="fail"
+        record("pdf_quote_evidence","PDF-derived literals verified against actual extracted page text")
+
         wrong=copy.deepcopy(actual);wrong["tables"][0]["rows"][0]["cells"]["control"]["raw"]="1.21"
         wrong["sources"][0]["kind"]="table"
         wrongaudit=chartkit.audit_sources(wrong);assert wrongaudit["status"]=="fail"

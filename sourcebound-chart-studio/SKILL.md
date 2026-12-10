@@ -27,6 +27,17 @@ This writes the contract-complete partial result, input inventory with SHA-256, 
 
 For PDFs, use the observed tools (typically `pdftotext -layout` and `pdftoppm`) and inspect relevant pages, tables, figures, captions, legends and footnotes. Record page/table/figure/row/column locators and literal text. For CSV/TSV/XLSX, record exact column letters and row numbers. If a source table exists, do not digitize a plotted image as exact data. Digitization, if explicitly allowed and unavoidable, must be labeled as estimated with method and uncertainty.
 
+Before freezing any PDF-derived literal into the spec, verify it against the actual extracted page text and keep the evidence:
+
+```bash
+python3 /skills/weekly-skill/scripts/chartkit.py check-pdf-quote \
+  --pdf /input/PAPER.pdf --page 3 \
+  --quote 'EXACT LITERAL 1' --quote 'EXACT LITERAL 2' \
+  --output /app/output/pdf_quote_evidence.json
+```
+
+Repeat `--quote` for each entity name, axis label/unit, caption fragment or table cell. Exit 0 means every literal is present on that page; exit 2 names the unmatched ones, so re-read the rendered page and correct the transcription. Never freeze an unmatched PDF literal without an explicit uncertainty. The `init` environment report also records actual font-family presence and CJK glyph-coverage probes.
+
 ## 2. Route the actual workorder
 
 - **Create a new chart:** extract source cells and constraints → write frozen spec → source audit → build → inspect → review → verify.
