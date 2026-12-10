@@ -19,7 +19,11 @@ scripts/
                                图表基线取自轴线，篡改精确定位到元素）
   edit_svg.py                 源保留编辑（未动元素 preserved 证明；set_text/set_fill/set_stroke/
                                 add_text/move/delete/add_data/retag_edge，retag 重算箭头几何）
-  export_svg.py               PNG/PDF 导出（降级链 + 分辨率/白底/页尺寸/字体嵌入检查）
+  export_svg.py               PNG/PDF/TIFF/EPS 导出（降级链 + 分辨率/白底/页尺寸/
+                               字体嵌入检查）
+  normalize.py                手写 model/data JSON 的常见变体自动归一化（只改形
+                               不改义；model_check 与渲染器加载时自动执行）
+  selftest.py                 一键环境探针（最小示意图+图表全链 + 后端可用性报告）
   assemble_result.py          从真实产物自动装配 result.json（不手写、不编造）
   check_result.py             result.json 对照 case 契约校验
   fig_lib.py                  共享库（模型校验/文本度量/SVG+PIL 双渲染）
