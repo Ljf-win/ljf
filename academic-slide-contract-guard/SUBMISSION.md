@@ -39,14 +39,16 @@ Python 3、`python-pptx >=1,<2`、Pillow、poppler、LibreOffice、fontconfig �
 
 ## 好效果
 
-本版本已执行随包 `scripts/selftest.py` 的真实合成集成/对抗测试：**22 项检查，0 失败，0 跳过**。测试使用临时生成的合成 PDF、模板、起始 deck 和真实 LibreOffice 渲染，覆盖：
+本版本已执行随包 `scripts/selftest.py` 的真实合成集成/对抗测试：**24 项检查，0 失败，0 跳过**。测试使用临时生成的合成 PDF、模板、起始 deck 和真实 LibreOffice 渲染，覆盖：
 
 - 正常模板编译、逐页备注与 PDF/PNG；
 - 选择源页渲染、精确 crop 和 sidecar 溯源；
+- `material.json` 与 `artifacts/slide-workorder.json` 的盘点与角色/工单记录；
 - 拒绝伪造数值、错页引文、超量文本与图片比例变形；
 - 原生表格、图表类别/系列和源备注迁移；
 - 类型化 output contract、公开七字段 result 契约；
 - 受保护编辑的成功路径与“expected 未命中则源文件不改”的守卫失败路径；
+- 适配 deck 上编辑后原生图表类别/系列、表格值与源备注保持不变；
 - 旧 deck 审计、篡改预览、渲染器缺失的 honest degradation。
 
 这些结果证明本地工程路径能够运行并识别已注入的故障，不证明固定三案例的科学质量、相对基础 Agent 的增益或比赛分数。没有在本包中放入正式案例、白板或预制 PPT/PDF。

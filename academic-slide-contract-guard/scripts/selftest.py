@@ -163,6 +163,19 @@ def main() -> int:
         dump(plan_path, plan)
         execute("probe actual synthetic inputs", [sys.executable, str(SLIDEFLOW), "probe", "--input-dir", str(input_dir),
                 "--work-dir", str(work), "--output-dir", str(output)], checks)
+        dump(input_dir / "material.json", {"sources": [{"id": "synthetic.pdf", "path": "synthetic.pdf"}]})
+        artifacts_dir = input_dir / "artifacts"
+        artifacts_dir.mkdir()
+        expected_workorder_ops = [{"op": "replace_text", "slide": 2, "expected": "two sequential",
+                                   "replacement": "two guarded sequential"}]
+        dump(artifacts_dir / "slide-workorder.json", {"operations": expected_workorder_ops})
+        execute("probe inventories material and slide workorder", [sys.executable, str(SLIDEFLOW), "probe", "--input-dir", str(input_dir),
+                "--work-dir", str(work), "--output-dir", str(output)], checks)
+        inventory = load(work / "inventory.json")
+        assert inventory["material_file_present"] and inventory["workorder_file_present"], inventory
+        assert inventory["workorder_operations"] == expected_workorder_ops
+        roles = {item["relative_path"]: item["role_hint"] for item in inventory["files"]}
+        assert roles["material.json"] == "material" and roles["artifacts/slide-workorder.json"] == "workorder", roles
         execute("render selected real PDF source page", [sys.executable, str(SLIDEFLOW), "render-pdf", "--pdf", str(pdf),
                 "--pages", "3", "--dpi", "100", "--out-dir", str(work / "source-pages")], checks)
         assert (work / "source-pages" / "page-003.png").exists()
@@ -372,6 +385,23 @@ def main() -> int:
             assert handle.read(2) == b"PK"
         checks.append({"name": "native chart category series and source notes round-trip", "passed": True,
                        "categories": categories, "series_values": values, "tables": len(tables), "charts": len(charts)})
+        adapt_edit_ops = {"operations": [{"op": "replace_text", "slide": 1, "expected": "12.5 units",
+                                          "replacement": "12.50 units"}]}
+        dump(work / "adapt-edit-ops.json", adapt_edit_ops)
+        adapted_edited = work / "adapted-edited.pptx"
+        execute("guarded edit preserves native chart and table on adapted deck", [sys.executable, str(SLIDEFLOW), "edit",
+                "--deck", str(adapted), "--ops", str(work / "adapt-edit-ops.json"), "--output", str(adapted_edited),
+                "--report", str(work / "adapt-edit-report.json")], checks)
+        adapted_edit_report = load(work / "adapt-edit-report.json")
+        assert adapted_edit_report["untouched_slides_byte_identical"], adapted_edit_report
+        edited_migrated = Presentation(str(adapted_edited))
+        edited_tables = [shape for shape in edited_migrated.slides[0].shapes if getattr(shape, "has_table", False)]
+        edited_charts = [shape for shape in edited_migrated.slides[0].shapes if getattr(shape, "has_chart", False)]
+        assert len(edited_tables) == 1 and len(edited_charts) == 1
+        assert [str(item) for item in edited_charts[0].chart.plots[0].categories] == ["Category A", "Category B"]
+        assert list(edited_charts[0].chart.series[0].values) == [12.5, 14.0]
+        assert edited_tables[0].table.cell(1, 1).text == "12.50 units"
+        assert "Original synthetic source notes" in edited_migrated.slides[0].notes_slide.notes_text_frame.text
         if args.artifacts:
             artifact_dir = Path(args.artifacts).resolve()
             skill_root = SCRIPT_DIR.parent.resolve()
