@@ -585,6 +585,8 @@ def validate_spec(spec):
                 for f in fields:
                     if f and f not in colnames:
                         errors.append(f"{pid}/{sid}: error field {f} absent")
+                if panel.get("y", {}).get("scale") == "log" and not (err.get("low_field") and err.get("high_field")):
+                    errors.append(f"{pid}/{sid}: a log-scale y axis accepts only explicit low/high error endpoints; symmetric additive errors are ambiguous on a log scale")
     seen = set()
     for pid, sid, _ in all_series:
         if (pid, sid) in seen:
@@ -1999,8 +2001,30 @@ def cmd_verify(args):
             errors.extend(review_state["errors"])
     except Exception as exc:
         errors.append(f"Verification exception: {type(exc).__name__}: {exc}")
-    report={"checked_at":now(),"status":"pass" if not errors else "fail","errors":errors,"reports":reports,
-            "boundary":"Structural/source/export validation does not replace scientific or visual judgement."}
+    # Map the six public rubric checkpoints to concrete retained evidence.
+    checkpoints = {
+        "scientific_entities": ["chart_spec.json", "source_map.md", "pdf_quote_evidence.json"],
+        "spatial_and_category_relations": ["chart_spec.json", "geometry.json"],
+        "data_encoding": ["mapping.json", "chart_data.json", "source_audit.json", "mapping_audit.json"],
+        "axes_units_errors": ["chart_spec.json", "source_audit.json"],
+        "legend_labels_annotations": ["chart_spec.json", "render_info.json"],
+        "editable_source_and_exports": [f"{stem}.svg", f"{stem}.png", f"{stem}.pdf", "export_checks.json", "rerender_check.json"],
+    }
+    review_checks = set()
+    if (output / "review.json").is_file():
+        review_checks = set(load(output / "review.json").get("checks_completed", []))
+    completeness = {}
+    stem = getattr(args, "stem", "figure")
+    for name, evidence in checkpoints.items():
+        present = [e for e in evidence if (output / e).is_file()]
+        reviewed = name in review_checks
+        completeness[name] = {"evidence_present": present,
+                              "missing_evidence": sorted(set(evidence) - set(present)),
+                              "visual_reviewed": reviewed,
+                              "status": "pass" if present and reviewed else "partial"}
+    report = {"checked_at": now(), "status": "pass" if not errors else "fail", "errors": errors, "reports": reports,
+              "completeness": completeness,
+              "boundary": "Structural/source/export validation does not replace scientific or visual judgement."}
     dump(output/"validation_report.json",report)
     try:
         result=load(output/"result.json")

@@ -179,7 +179,7 @@ Re-read `/input/task.md`, `/input/case.json` and `/app/output/result.json` at th
 - **Missing column/material:** identify the exact absent field/file; omit unsupported marks, record exclusions and remain partial.
 - **Bad JSON/encoding:** retain a structured input/build error. CSV decoding tries UTF-8-SIG, UTF-8 and GB18030 and records the actual encoding; unsupported formats are not guessed.
 - **Blank/NaN/Infinity:** preserve raw/status with `value:null`; never coerce to zero. **Zero:** plot as a genuine value.
-- **Scale/unit/multiplier mismatch:** stop the affected encoding; do not silently convert or switch linear/log scales. Requested conversions need source cells and an explicit reviewable record.
+- **Scale/unit/multiplier mismatch:** stop the affected encoding; do not silently convert or switch linear/log scales. Requested conversions need source cells and an explicit reviewable record. A log-scale axis accepts only explicit low/high error endpoints; symmetric additive errors are rejected as ambiguous.
 - **Unknown/conflicting error or significance meaning:** retain the source definition or open uncertainty; never calculate or relabel it.
 - **Long labels/collisions/missing glyphs:** use actual layout/font reports, adjust canvas/style or source-supported label presentation, rebuild and inspect again. Do not hide overflow or claim CJK support without rendered evidence.
 - **Renderer/export failure:** retain SVG and audit logs, record the actual error, omit nonexistent previews and remain partial. No dummy bytes or fake font-embedding/CMYK claims.

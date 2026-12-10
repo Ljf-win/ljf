@@ -144,6 +144,16 @@ def main():
                 c=row["cells"][field];c["value"]=-c["value"];c["raw"]=f"{c['value']:.2f}"
         build(negative,root,"negative");record("negative_bars","valid negative values and error endpoints are not clipped")
 
+        # Symmetric additive errors are geometrically ambiguous on a log y axis and must be rejected.
+        logspec=numeric_x(base_spec());logspec["panels"][0]["y"]["scale"]="log";logspec["panels"][0]["y"]["domain"]=[0.1,10.0]
+        logspec["annotations"]=[]
+        out=root/"logerr"/"output";work=root/"logerr"/"work";sp=root/"logerr"/"spec.json";sp.parent.mkdir()
+        chartkit.dump(sp,logspec)
+        code=chartkit.main(["build","--spec",str(sp),"--output",str(out),"--work",str(work)])
+        r=chartkit.load(out/"result.json")
+        assert code==2 and r["status"]=="partial" and any("log-scale" in str(e) for e in r["errors"]),(code,r.get("errors"))
+        record("log_scale_symmetric_error_rejected","additive errors on a log axis fail explicitly instead of drawing ambiguous geometry")
+
         # Real delimited-file reread, exact raw literal, zero and missing behavior.
         csvdir=root/"real_csv";csvdir.mkdir()
         csvpath=csvdir/"actual.csv"
