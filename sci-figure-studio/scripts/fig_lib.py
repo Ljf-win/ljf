@@ -112,7 +112,19 @@ def find_fonts():
 
     if latin_hits:
         latin = sorted(latin_hits)[0][1]
-    for _, p in sorted(cjk_hits):
+
+    def _cjk_rank(p):
+        low = p.lower()
+        if "regular" in low:
+            return 0
+        if "black" in low:
+            return 3
+        if "bold" in low:
+            return 2
+        return 1
+
+    cjk_hits = sorted(cjk_hits, key=lambda t: (_cjk_rank(t[1]), t[0], t[1]))
+    for _, p in cjk_hits:
         idx = 0
         if p.lower().endswith(".ttc"):
             try:
@@ -178,11 +190,15 @@ def is_cjk(ch: str) -> bool:
 
 
 def est_text_width(s: str, size: float) -> float:
-    """Width in SVG px units. PIL metrics when possible, heuristic otherwise."""
-    latin = _get_pil_font(int(round(size * 1.6)))
-    if latin is not None:
+    """Width in SVG px units. Measured with the same font file and the same
+    em-size convention the PIL rasteriser uses (so layout and preview can never
+    disagree); 5% headroom covers bold/ browser-font variation."""
+    qsize = int(round(size * 4))
+    font = (_get_pil_cjk(qsize) if any(is_cjk(c) for c in s)
+            else None) or _get_pil_font(qsize)
+    if font is not None:
         try:
-            return latin.getlength(s) * 0.62
+            return font.getlength(s) / 4.0 * 1.05
         except Exception:
             pass
     w = 0.0
@@ -528,9 +544,10 @@ class Drawing:
         def P(x, y):
             return (x * scale, y * scale)
 
-        def font_for(size: float, weight=None):
-            px = max(6, int(round(size * scale * 1.35)))
-            key = ("pil", px, bool(weight))
+        def font_for(size: float, weight=None, text: str = ""):
+            px = max(6, int(round(size * scale)))
+            needs_cjk = any(is_cjk(c) for c in text)
+            key = ("pil", px, bool(weight), needs_cjk)
             if key in _font_cache:
                 return _font_cache[key]
             f = None
@@ -538,6 +555,11 @@ class Drawing:
                 paths = []
                 if weight:
                     paths += [p for p, _ in fonts.get("cjk", []) if "bold" in p.lower()]
+                cjk_paths = [p for p, _ in fonts.get("cjk", [])]
+                if needs_cjk:
+                    # a latin-only font renders CJK as tofu; lead with CJK
+                    # (NotoSansCJK also carries full Latin glyphs)
+                    paths += cjk_paths
                 if fonts.get("latin"):
                     lat = fonts["latin"]
                     if weight:
@@ -545,7 +567,8 @@ class Drawing:
                         if bold != lat and os.path.exists(bold):
                             lat = bold
                     paths.append(lat)
-                paths += [p for p, _ in fonts.get("cjk", [])]
+                if not needs_cjk:
+                    paths += cjk_paths
                 for path in paths:
                     try:
                         f = ImageFont.truetype(path, px)
@@ -601,7 +624,7 @@ class Drawing:
             elif kind == "polygon":
                 dr.polygon([P(x, y) for x, y in it["pts"]], fill=_col(it["fill"]) or "#1F2933")
             elif kind == "text":
-                f = font_for(it["size"], it.get("weight"))
+                f = font_for(it["size"], it.get("weight"), it["s"])
                 xy = P(it["x"], it["y"])
                 if it.get("anchor") == "middle":
                     try:
@@ -615,6 +638,14 @@ class Drawing:
                         xy = (xy[0] - (bbox[2] - bbox[0]), xy[1])
                     except Exception:
                         pass
+                # SVG y is the baseline; PIL's default anchor is the ascender
+                # top, so shift up by the font ascent or every label drifts
+                # ~0.8em below its SVG position.
+                try:
+                    ascent, _descent = f.getmetrics()
+                    xy = (xy[0], xy[1] - ascent)
+                except Exception:
+                    pass
                 # rotated text is only used for axis labels; draw axis text
                 # unrotated in the PIL fallback so the preview stays legible.
                 dr.text(xy, it["s"], font=f, fill=_col(it["fill"]) or "#1F2933")
