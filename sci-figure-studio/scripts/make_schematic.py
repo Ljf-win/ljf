@@ -139,6 +139,18 @@ def rank_nodes(nodes, model):
     for i in order:
         for v in adj[i]:
             rank[v] = max(rank[v], rank[i] + 1)
+    # agent layout hints: explicit rank per entity id (biological flow order,
+    # e.g. receptor -> cytoplasm -> nucleus). Hints override computed ranks;
+    # auto-layout still covers entities without a hint.
+    hints = {e.get("id"): e.get("rank") for e in model.get("entities") or []
+             if isinstance(e, dict) and isinstance(e.get("rank"), (int, float))}
+    if hints:
+        for hid, rv in hints.items():
+            if hid in rank:
+                rank[hid] = float(rv)
+        uniq = sorted(set(rank.values()))
+        remap = {v: i for i, v in enumerate(uniq)}
+        rank = {k: remap[v] for k, v in rank.items()}
     return rank, siblings, back
 
 
@@ -193,10 +205,70 @@ def layout(model):
     if ungrouped:
         band_units.append(("nodes", ungrouped))
 
+    # global layout mode: rank hints or compartment groups place ALL nodes in
+    # one global rank grid; group boxes wrap members afterwards, so
+    # compartments and ungrouped nodes interleave freely (banded mode cannot).
+    has_rank_hints = any(isinstance(e.get("rank"), (int, float))
+                         for e in model.get("entities") or [])
+    has_compartments = any(g.get("kind") == "compartment" for g in groups)
+    global_mode = has_rank_hints or has_compartments
+
     # nested groups inside a band: lay out members, then wrap
     y_cursor = 0.0
     group_boxes = {}
     canvas_w = 800.0
+
+    def layout_global_grid():
+        nonlocal y_cursor
+        by_rank = {}
+        for n in nodes:
+            by_rank.setdefault(rank[n.eid], []).append(n)
+        barycenter_order(by_rank, siblings, rank, nid)
+        lanes = {e.get("id"): e.get("lane") for e in model.get("entities") or []
+                 if isinstance(e, dict) and isinstance(e.get("lane"), (int, float))}
+        if lanes:
+            for r in by_rank:
+                by_rank[r].sort(key=lambda n: lanes.get(n.eid, 1e9))
+        y = 0.0
+        for r in sorted(by_rank.keys()):
+            row = by_rank[r]
+            total_w = sum(n.w for n in row) + NODE_HGAP * (len(row) - 1)
+            x = -total_w / 2.0
+            for n in row:
+                n.x = x
+                n.y = y
+                x += n.w + NODE_HGAP
+            y += max(n.h for n in row) + RANK_VGAP
+        y_cursor = max(0.0, y - RANK_VGAP)
+        members_of = {g["id"]: list(g.get("members") or []) for g in groups}
+
+        def gdepth(gid, seen=()):
+            if gid in seen:
+                return 0
+            kids = [m for m in members_of.get(gid, []) if m in members_of]
+            return 1 + max([gdepth(k, seen + (gid,)) for k in kids]) if kids else 0
+
+        for g in sorted(groups, key=lambda g: (gdepth(g["id"]), g["id"])):
+            member_boxes = []
+            for m in g.get("members") or []:
+                if m in group_boxes:
+                    member_boxes.append(group_boxes[m])
+                elif m in nid:
+                    n = nid[m]
+                    member_boxes.append({"x": n.x - n.w / 2, "y": n.y,
+                                         "w": n.w, "h": n.h})
+            if not member_boxes:
+                continue
+            x0 = min(b["x"] for b in member_boxes) - PAD_X * 2
+            x1 = max(b["x"] + b["w"] for b in member_boxes) + PAD_X * 2
+            y0 = min(b["y"] for b in member_boxes) - 30.0
+            y1 = max(b["y"] + b["h"] for b in member_boxes) + PAD_Y * 2
+            group_boxes[g["id"]] = {
+                "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
+                "label": g.get("label", ""), "evidence": g.get("evidence") or {},
+                "members": list(g.get("members") or []),
+                "kind": g.get("kind") or "", "depth": gdepth(g["id"]),
+            }
 
     def layout_rank_band(nlist):
         """Lay out a set of nodes by rank; return total width and height used."""
@@ -204,6 +276,12 @@ def layout(model):
         for n in nlist:
             by_rank.setdefault(rank[n.eid], []).append(n)
         barycenter_order(by_rank, siblings, rank, nid)
+        # agent layout hints: explicit column order within a rank
+        lanes = {e.get("id"): e.get("lane") for e in model.get("entities") or []
+                 if isinstance(e, dict) and isinstance(e.get("lane"), (int, float))}
+        if lanes:
+            for r in by_rank:
+                by_rank[r].sort(key=lambda n: lanes.get(n.eid, 1e9))
         rows = sorted(by_rank.keys())
         if not rows:
             return 0.0, 0.0
@@ -228,7 +306,10 @@ def layout(model):
             y += max(n.h for n in row) + RANK_VGAP
         return width, max(0.0, y - RANK_VGAP)
 
-    for kind, obj in band_units:
+    if global_mode:
+        layout_global_grid()
+
+    for kind, obj in (band_units if not global_mode else []):
         if kind == "nodes":
             w, h = layout_rank_band(obj)
             # centre the band horizontally: shift by -min_x... already centred at 0
@@ -259,6 +340,7 @@ def layout(model):
                 "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
                 "label": obj.get("label", ""), "evidence": obj.get("evidence") or {},
                 "members": list(obj.get("members") or []),
+                "kind": obj.get("kind") or "",
                 "depth": 0,
             }
             if x1 - x0 > canvas_w:
@@ -286,7 +368,8 @@ def layout(model):
         group_boxes[g["id"]] = {
             "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
             "label": g.get("label", ""), "evidence": g.get("evidence") or {},
-            "members": list(g.get("members") or []), "depth": 1,
+            "members": list(g.get("members") or []),
+            "kind": g.get("kind") or "", "depth": 1,
         }
         if x1 - x0 > canvas_w:
             canvas_w = x1 - x0
@@ -506,7 +589,10 @@ def render(model, skill_root, report_path=None):
     legend_max_lines = 1
     if legend_lines:
         for _kind, it in legend_items:
-            txt = (it if _kind == "rel" else
+            # measure the exact string the draw loop renders (relation rows
+            # include the meaning text)
+            txt = (("%s  %s" % (it, symbols.get("relations", {}).get(it, {}).get("meaning", "")))
+                   if _kind == "rel" else
                    ("node type: %s" % it) if _kind == "node" else
                    ("%s: %s" % (it.get("key", "?"), it.get("meaning", ""))))
             legend_max_lines = max(legend_max_lines,
@@ -560,8 +646,13 @@ def render(model, skill_root, report_path=None):
         dw.group_open(eid="group-" + sanitize_id(gid), cls="group",
                       data={**{"group-id": gid, "members": ",".join(b["members"])},
                             **evidence_data(b["evidence"])})
-        dw.rect(b["x"], b["y"], b["w"], b["h"], rx=10.0, fill="none",
-                stroke=C_GROUP_STROKE, sw=1.4, dash=None, cls="group-box")
+        if b.get("kind") == "compartment":
+            dw.rect(b["x"], b["y"], b["w"], b["h"], rx=10.0, fill="#F4F7FA",
+                    stroke=C_GROUP_STROKE, sw=1.4, dash="8,5", cls="group-box",
+                    data={"group-kind": "compartment"})
+        else:
+            dw.rect(b["x"], b["y"], b["w"], b["h"], rx=10.0, fill="none",
+                    stroke=C_GROUP_STROKE, sw=1.4, dash=None, cls="group-box")
         if b["label"]:
             dw.text(b["x"] + 10.0, b["y"] + 16.0, b["label"], size=F_GLABEL,
                     fill=C_GROUP_LABEL, anchor="start", weight="bold", cls="group-label")
