@@ -75,11 +75,9 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" extract-pdf \
   --pdf /input/ACTUAL_PAPER.pdf --out /app/work/paper --images
 ```
 
-依据原文和 `/app/work/probe.json` 编写 `/app/work/deck_plan.json`。字段见 `references/plan-schema.md`，方法见 `references/method.md`。
+依据原文和 `/app/work/probe.json` 编写 `/app/work/deck_plan.json`。字段见 `references/plan-schema.md`，方法见 `references/method.md`。`build` 会自动先校验计划，`validate-plan` 只在需要单独校验报告时使用：
 
 ```bash
-python3 "$SKILL_DIR/scripts/deck_pipeline.py" validate-plan \
-  --plan /app/work/deck_plan.json
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" build \
   --plan /app/work/deck_plan.json --work /app/work --output /app/output
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" render \
@@ -87,14 +85,16 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" render \
   --output /app/output --timeout 150
 ```
 
-可用 `--template` 或 `--starting-deck` 覆盖计划中的路径；覆盖会进入 resolved-plan 哈希，构建与审计必须使用同一覆盖值。查看联系表和每页全尺寸 PNG 后，按 `references/plan-schema.md` 的格式写 `visual_review.json`，将实际产物映射进 `result.json`，最后执行：
+可用 `--template` 或 `--starting-deck` 覆盖计划中的路径；覆盖会进入 resolved-plan 哈希，构建与审计必须使用同一覆盖值。查看联系表和每页全尺寸 PNG 后，按 `references/plan-schema.md` 的格式写 `visual_review.json`，最后执行：
 
 ```bash
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" audit \
   --case /input/case.json --plan /app/work/deck_plan.json --output /app/output
+python3 "$SKILL_DIR/scripts/deck_pipeline.py" finalize-result \
+  --case /input/case.json --output /app/output --status complete_candidate
 ```
 
-`audit` 返回 0 仅表示技术链通过，不证明科学内容正确，也不证明 Agent 真的看过图片。科学核验与视觉观察必须写在相应记录中。任何内容或布局修改都要重新 build → render → visual review → audit；旧哈希会使审计失败。
+`finalize-result` 依据实际审计报告、PPTX、PDF 与视觉记录的哈希决定状态；`complete_candidate` 在门禁不全时自动降为 `partial`。`audit` 返回 0 仅表示技术链通过，不证明科学内容正确，也不证明 Agent 真的看过图片。科学核验与视觉观察必须写在相应记录中。任何内容或布局修改都要重新 build → render → visual review → audit；旧哈希会使审计失败。
 
 ## 5. 最小合成示例
 
@@ -143,7 +143,7 @@ DECK_SOFFICE=none python3 "$SKILL_DIR/scripts/deck_pipeline.py" render \
 
 ## 7. 维护、复用与边界
 
-- 维护者：`Ljf-win`；当前文档对应 Skill 版本 `1.0.0`（2026-12-09）。
+- 维护者：`Ljf-win`；当前文档对应 Skill 版本 `1.1.0`（2026-12-10），变更见 `CHANGELOG.md`，设计动机与边界见 `references/design-and-innovation.md`。
 - 科学叙事、证据模型和计划 Schema 可独立复用；实际论文、模板和案例不随 Skill 内置。
 - 可按实际听众扩展叙事候选，但必须保留来源定位、结论边界和固定页数/时长约束。
 - 对 OLE、SmartArt、动画、数字签名、嵌入工作簿的编辑保真不作无损保证；保留页通过依赖闭包守卫，修改这些对象时需用实际 Office 环境追加验证。

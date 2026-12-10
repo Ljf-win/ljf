@@ -17,20 +17,20 @@ description: 将已有论文、研究材料或起始 PPT 按指定报告目标�
 
 ## 调用入口
 
-将 `SKILL_DIR` 设为当前 Skill 目录，官方评测通常为 `/skills/weekly-skill`。脚本为 `scripts/deck_pipeline.py`，字段细节见 `references/plan-schema.md`，科学组织方法见 `references/method.md`，独立使用与依赖见 `USAGE.md`。
+将 `SKILL_DIR` 设为当前 Skill 目录，官方评测通常为 `/skills/weekly-skill`。脚本为 `scripts/deck_pipeline.py`。本文件包含必走流程；写计划时再读 `references/plan-schema.md`，选叙事和证据口径时读 `references/method.md`，遇到环境或依赖问题读 `USAGE.md`，按需读取以节省预算。
 
 ```bash
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" probe --input /input --work /app/work --output /app/output
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" init-result --case /input/case.json --output /app/output/result.json
 ```
 
-`probe` 列出实际资源、全部 master/layout、起始页形状 ID/占位符/文本指纹、依赖、渲染器和字体。不要用猜到的模板名或布局编号代替该步骤。
+`probe` 列出实际资源、全部 master/layout、起始页形状 ID/占位符/文本指纹、依赖、渲染器和字体，并给出 `manifest_files`（task.md、case.json、material.json、resources.yaml 的实际路径）与 `workorder_files`（slide-workorder.json）。必须逐个读取存在的清单文件；工作单中的 mode、总页数、受众、时长、模板和起始 deck 是最权威约束。不要用猜到的模板名或布局编号代替该步骤。
 
 ## 工作流程
 
 ### 1. 建立来源清单与约束工作单
 
-确认任务是 generate、adapt 还是 scoped_edit；从任务提取听众、目标、主讲/问答/缓冲时间、总页数、备用页是否计入、模板、起始 deck 和允许的结构变化。写入计划的 `constraints` 与 `constraint_provenance`。未说明的值标为推断、假设或缺失，不能伪装成任务明示。
+先按任务措辞确定模式：要求新建/按模板生成 → `generate`；要求在起始稿上按新受众/结构改版 → `adapt`；只改指定页或局部对象 → `scoped_edit`。从所有清单文件提取听众、目标、主讲/问答/缓冲时间、总页数、备用页是否计入、模板、起始 deck 和允许的结构变化，写入计划的 `constraints` 与 `constraint_provenance`。未说明的值标为推断、假设或缺失，不能伪装成任务明示。
 
 盘点主论文、补充材料、图件、数据和旧 deck。对每份 PDF 实际解析；低文本图像页检查 OCR 需要，关键结论同时核对页图：
 
@@ -66,10 +66,9 @@ $$
 
 ### 5. 构建可编辑 PPTX
 
-先校验再构建：
+`build` 会自动先做计划校验，因此 `validate-plan` 只是单独想看报告时的可选步骤：
 
 ```bash
-python3 "$SKILL_DIR/scripts/deck_pipeline.py" validate-plan --plan /app/work/deck_plan.json
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" build --plan /app/work/deck_plan.json --work /app/work --output /app/output
 ```
 
@@ -89,7 +88,7 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" render --pptx /app/output/presenta
 
 先查看 `preview/contact-sheet.png` 的整稿节奏，再查看每个 `preview/slide-*.png`。检查母版/布局、字体与缺字、公式符号、对比度、重叠/溢出、图表可读性、图文对应、短引文和页数。脚本只做空白页、文本层、越界、像素和哈希等技术检查，不能代替视觉判断。
 
-按 `references/plan-schema.md` 写 `visual_review.json`，每页有具体观察及当前 PPTX/PNG 哈希。发现问题时优先重排、放大主证据或删除次要文字，不用极小字体掩盖超载。任何修改后重新 build → render → visual review；旧预览不能沿用。
+按 `references/plan-schema.md` 写 `visual_review.json`，每页有具体观察及当前 PPTX/PNG 哈希。发现问题时优先重排、放大主证据或删除次要文字，不用极小字体掩盖超载。任何修改后重新 build → render → visual review；旧预览不能沿用。仅在剩余时间不足时，可对文字密集、图表、迁移和告警页逐页打开，其余页从联系表确认，并在 `review_scope` 中如实写明检查范围。
 
 ### 7. 映射合同并终审
 
@@ -97,9 +96,10 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" render --pptx /app/output/presenta
 
 ```bash
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" audit --case /input/case.json --plan /app/work/deck_plan.json --output /app/output
+python3 "$SKILL_DIR/scripts/deck_pipeline.py" finalize-result --case /input/case.json --output /app/output --status complete_candidate
 ```
 
-若构建时使用 `--template` 或 `--starting-deck` 覆盖，审计必须带相同覆盖。审计核对接口字段、计划/PPTX/PDF/PNG 哈希、最终 PPTX 回读文本和备注、证据 ID、保留页及视觉记录。返回 0 只是技术通过；科学核验仍由你完成。仍存在错误时保持 `partial`，写明可用产物与剩余限制。
+`finalize-result` 会核对审计、PPTX、PDF 与视觉记录的实际哈希；门禁不全时自动保持 `partial`，不会把失败写成完成。若构建时使用 `--template` 或 `--starting-deck` 覆盖，审计必须带相同覆盖。审计返回 0 只是技术通过；科学核验仍由你完成。仍存在错误时保持 `partial`，写明可用产物与剩余限制。
 
 ## 交付清单
 
@@ -122,7 +122,7 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" audit --case /input/case.json --pl
 
 ## 预算与最小验证
 
-在 900 秒任务中尽早生成可编辑草稿，预留最后约三分之一时间用于真实渲染、逐页复核和合同审计；不要在未保存任何 PPTX 前耗尽阅读与排版时间。重复运行使用同一实际输入和计划，避免手工修改报告。
+900 秒 / 64 次请求内按这条顺序优先完成：读清单和 probe（约 3 次请求）→ 读原文关键部分（约 4 次）→ 一次写完计划（1–2 次）→ `build`（1 次）→ `render`（1 次）→ 查看联系表与逐页大图（2–4 次）→ `visual_review.json` + `finalize-result` + `audit`（2–3 次），全程约 15–20 次请求。每次 `build` 失败只修报告中列出的具体项，不要整体重写计划。若预算已过三分之二仍未保存 `presentation.pptx`，立即保存当前 partial 成果并停止新增步骤。重复运行使用同一实际输入和计划，避免手工修改报告。
 
 开发自测：
 

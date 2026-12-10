@@ -307,11 +307,18 @@ def cmd_probe(args: argparse.Namespace) -> int:
     case_path = input_dir / "case.json"
     case = read_json(case_path) if case_path.exists() else None
     resources = [str(path) for path in input_dir.rglob("resources.yaml")]
+    manifest_names = ("task.md", "case.json", "material.json", "resources.yaml")
+    manifests: dict[str, str | None] = {}
+    for name in manifest_names:
+        candidates = [str(path) for path in input_dir.rglob(name) if path.is_file()]
+        manifests[name] = candidates[0] if candidates else None
+    workorders = [str(path) for path in input_dir.rglob("**/slide-workorder.json") if path.is_file()]
     presentations = [inspect_pptx(Path(row["path"])) for row in files if str(row["path"]).lower().endswith(".pptx")]
     report = {
         "schema_version": "deck-probe/v1", "probed_at": now(), "input": str(input_dir),
         "case_id": case.get("case_id") if isinstance(case, dict) else None,
         "has_task_md": (input_dir / "task.md").is_file(), "output_contract": case.get("output_contract") if isinstance(case, dict) else None,
+        "manifest_files": manifests, "workorder_files": workorders,
         "resource_manifests": resources, "files": files, "presentations": presentations,
         "python": sys.version, "modules": {name: module_version(name) for name in ("pptx", "fitz", "pypdf", "PIL")},
         "tools": {name: shutil.which(name) for name in ("soffice", "libreoffice", "pdftotext", "pdftoppm", "pdfinfo", "pdffonts", "fc-list")},
@@ -360,6 +367,67 @@ def cmd_init_result(args: argparse.Namespace) -> int:
     write_json(path, result)
     event(path.parent, "initialize_partial_result", "partial", case_id=case["case_id"])
     print(json.dumps({"result": str(path), "contract_fields": len(required), "status": "partial"}, ensure_ascii=False))
+    return 0
+
+
+def cmd_finalize_result(args: argparse.Namespace) -> int:
+    case = read_json(args.case.resolve())
+    if not isinstance(case, dict) or not isinstance(case.get("case_id"), (str, int)):
+        raise PipelineError("case.json must contain a string or integer case_id")
+    if "output_contract" not in case:
+        raise PipelineError("case.json lacks output_contract")
+    required = contract_skeleton(case["output_contract"])
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / "result.json"
+    result = read_json(path) if path.exists() else {}
+    if not isinstance(result, dict):
+        raise PipelineError("existing result.json is not an object")
+    if result.get("case_id") not in (None, case["case_id"]):
+        raise PipelineError("existing result.json case_id differs from case.json")
+    merge_missing(result, required)
+    result["case_id"] = case["case_id"]
+    pptx = output / "presentation.pptx"
+    pdf = output / "presentation.pdf"
+    audit = read_json(output / "audit_report.json") if (output / "audit_report.json").exists() else None
+    review = read_json(output / "visual_review.json") if (output / "visual_review.json").exists() else None
+    requested = args.status
+    if requested == "complete_candidate":
+        gates_ok = bool(
+            pptx.is_file() and pdf.is_file()
+            and isinstance(audit, dict) and audit.get("technical_pass") is True
+            and isinstance(review, dict) and review.get("pptx_sha256") == sha_file(pptx)
+        )
+        status = "complete_candidate" if gates_ok else "partial"
+    else:
+        status = requested if requested in {"partial", "failed"} else "partial"
+    for key in ("status", "state"):
+        if key in result:
+            result[key] = status
+    for key in ("editable_presentation", "editable_source", "deck_path"):
+        if key in result and pptx.is_file() and not result[key]:
+            result[key] = "presentation.pptx"
+    for key in ("rendered_pdf", "export_artifact", "pdf_path"):
+        if key in result and pdf.is_file() and not result[key]:
+            result[key] = "presentation.pdf"
+    for key in ("sources",):
+        if key in result and isinstance(result[key], list) and not result[key]:
+            inventory = read_json(output / "source_inventory.json") if (output / "source_inventory.json").exists() else None
+            if isinstance(inventory, dict):
+                result[key] = [{"source_id": item.get("source_id")} for item in inventory.get("sources", [])]
+    if isinstance(result.get("uncertainty"), list):
+        if requested == "complete_candidate" and status == "partial":
+            note = "complete_candidate requested but audit/preview gates are not all satisfied; status kept partial."
+            if note not in result["uncertainty"]:
+                result["uncertainty"].append(note)
+    change = {"timestamp": now(), "action": f"finalize_result_{status}", "status": status, "pptx_sha256": sha_file(pptx) if pptx.exists() else None}
+    if isinstance(result.get("change_records"), list):
+        result["change_records"].append(change)
+    elif isinstance(result.get("change_records"), str) and not result["change_records"]:
+        result["change_records"] = "changes.jsonl"
+    write_json(path, result)
+    event(output, "finalize_result", status, case_id=case["case_id"], requested=requested)
+    print(json.dumps({"result": str(path), "status": status, "requested": requested, "contract_fields": len(required)}, ensure_ascii=False))
     return 0
 
 
@@ -547,8 +615,23 @@ def validate_plan(plan: dict[str, Any], base: Path, check_files: bool = True) ->
                     if cache_key not in text_cache:
                         text_cache[cache_key] = text_path.read_text(encoding="utf-8")
                     normalize = lambda value: re.sub(r"\s+", " ", value).strip()
-                    if normalize(item["quote"]) not in normalize(text_cache[cache_key]):
-                        errors.append(f"evidence {eid} quote not found verbatim (whitespace-normalized) in {text_path}")
+                    squash = lambda value: re.sub(r"\s+", "", value)
+                    source_text = text_cache[cache_key]
+                    quote = item["quote"]
+                    matched = normalize(quote) in normalize(source_text) or squash(quote) in squash(source_text)
+                    if not matched:
+                        target = squash(quote)
+                        anchor = ""
+                        for length in (28, 18, 12):
+                            if target[:length] in squash(source_text):
+                                anchor = target[:length]
+                                break
+                        if anchor:
+                            pos = squash(source_text).find(anchor)
+                            context = squash(source_text)[max(0, pos - 40):pos + len(target) + 60]
+                        else:
+                            context = squash(source_text)[:160]
+                        errors.append(f"evidence {eid} quote not found verbatim in {text_path}; copy the quote from the extracted text (normalization tolerates whitespace/line breaks only). Nearest source context: ...{context}...")
                 except (OSError, UnicodeError, PipelineError) as exc:
                     errors.append(f"evidence {eid} source text cannot be checked: {exc}")
             elif source_path.suffix.lower() == ".pdf":
@@ -772,7 +855,7 @@ def validate_plan(plan: dict[str, Any], base: Path, check_files: bool = True) ->
     if mode in {"generate", "adapt"}:
         candidates = plan.get("narrative_candidates")
         if not isinstance(candidates, list) or len(candidates) < 2:
-            errors.append("generate/adapt requires at least two narrative_candidates with tradeoffs")
+            errors.append('generate/adapt requires at least two narrative_candidates. Minimal fix: [{"candidate_id":"N1","sequence":["问题","方法","证据","限制"],"tradeoff":"先建背景，代价是推迟结论"},{"candidate_id":"N2","sequence":["结论","对照证据","限制"],"tradeoff":"结论先行，代价是需补前提"}] with selected_narrative set to the chosen id')
         else:
             ids = [item.get("candidate_id") for item in candidates if isinstance(item, dict)]
             if plan.get("selected_narrative") not in ids:
@@ -1773,6 +1856,8 @@ def parser() -> argparse.ArgumentParser:
     probe.add_argument("--input", type=Path, required=True); probe.add_argument("--work", type=Path, required=True); probe.add_argument("--output", type=Path, required=True); probe.set_defaults(func=cmd_probe)
     init = sub.add_parser("init-result")
     init.add_argument("--case", type=Path, required=True); init.add_argument("--output", type=Path, required=True); init.set_defaults(func=cmd_init_result)
+    finalize = sub.add_parser("finalize-result")
+    finalize.add_argument("--case", type=Path, required=True); finalize.add_argument("--output", type=Path, required=True); finalize.add_argument("--status", choices=["partial", "failed", "complete_candidate"], required=True); finalize.set_defaults(func=cmd_finalize_result)
     extract = sub.add_parser("extract-pdf")
     extract.add_argument("--pdf", type=Path, required=True); extract.add_argument("--out", type=Path, required=True); extract.add_argument("--images", action="store_true"); extract.add_argument("--dpi", type=int, default=130); extract.add_argument("--timeout", type=int, default=150); extract.set_defaults(func=cmd_extract_pdf)
     validate = sub.add_parser("validate-plan")
