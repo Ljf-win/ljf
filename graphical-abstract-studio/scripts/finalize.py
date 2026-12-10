@@ -133,13 +133,22 @@ def contract_alias(field, result):
     aliases = {
         "editable_source": "editable_sources", "editable_sources": "editable_sources",
         "source_file": "editable_sources", "source_files": "editable_sources",
+        "source": "editable_sources", "vector_source": "editable_sources",
+        "editable_figure": "editable_sources",
         "export": "exports", "export_file": "exports", "export_files": "exports",
+        "preview": "exports", "previews": "exports", "rendered": "exports",
         "source_mapping": "evidence_map", "evidence": "evidence_map", "sources": "sources",
+        "evidence_mapping": "evidence_map",
         "change_records": "change_record", "changes": "change_record",
+        "change_log": "change_record",
         "uncertainties": "uncertainty", "running_status": "status", "state": "status",
         "main_result": "main_results", "outputs": "artifacts", "artifacts": "artifacts",
         "verification_report": "verification", "export_checks": "verification",
+        "checks": "verification", "export_report": "verification",
         "speaker_notes": "speaker_notes", "notes": "speaker_notes",
+        "summary": "task_summary", "case_id": "case_id",
+        "graphical_abstract": "editable_sources", "figure": "editable_sources",
+        "figures": "editable_sources",
     }
     target = aliases.get(field)
     return result.get(target) if target else None

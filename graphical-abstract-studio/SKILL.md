@@ -24,7 +24,7 @@ description: 将论文、实验记录、原始图表或已有 SVG 组织为可�
 - 评测时 Skill 位于 `/skills/weekly-skill`；若路径不同，定位实际 `scripts/run_all.py` 所在根目录并设为 `SKILL_DIR`。
 - 输入：`/input/case.json`、`/input/task.md` 及其中声明的 PDF、文本、CSV、SVG 等。若提供 `environment/resources.yaml`，读取实际工具清单。
 - 输出：`/app/output/result.json` 必须含 `case_id` 和原 `output_contract` 的**全部字段**；字段名不改写。无法映射的字段保留 null 并降为 `partial`。
-- 预算：64 次模型请求、900 秒、单次响应 16384 tokens。常规流程约 8–13 次模型请求（P3 一键构建合并渲染/导出/预览/校验/交付）；LibreOffice 不重复无效重启。
+- 预算：64 次模型请求、900 秒、单次响应 16384 tokens。常规流程约 9–14 次模型请求（P3 一键构建合并渲染/导出/预览/校验/交付）；LibreOffice 不重复无效重启。
 - Python 3 标准库即可生成 SVG、PPTX 和备注。真实导出依赖检测到的 CairoSVG/rsvg-convert/Inkscape/LibreOffice/pdftoppm/ImageMagick；以 `render_report.json` 实测为准，不联网安装作为前提。
 
 定位命令：
@@ -77,14 +77,28 @@ pdftoppm -f N -l N -png -r 160 -singlefile /input/actual.pdf /app/work/page-N
 - CSV/TSV 读取真实列名、单位、全部目标行，计算文件 SHA256。正文数值与数据文件冲突时按任务指定事实源处理并记录冲突。
 - 编辑任务解析真实 SVG XML，确认目标 ID、文本节点和待改属性，不先重建整张图。
 
+### P1.5：facts.md（1 次请求，证据先行）
+
+把全部提取结果写入 `/app/work/facts.md`，模板见 `assets/facts_template.md`：问题一句话、
+方法主线（≤6 步）、结果数值表（每个数值带单位/条件/页/原文摘录）、结论与条件、
+实体表（≤12 个）、关系表（≤14 条，逐条写原文方向动词）、图表列与图例、不确定性、
+任务视觉约束。**plan.json 只允许使用 facts.md 中出现过的内容**；这样重复运行时结构
+一致，修改时只需改动一处。无法确认的项在 facts.md 直接写 UNKNOWN，不进图面。
+
 ### P2：编写 plan.json（1–2 次请求）
 
-严格按 `references/plan-schema.md` 写入。**几何可以省略**：`rect`、`waypoints` 和图表
-`values` 由 `layout.py` 确定性补齐；只有需要表达精确空间关系时才写显式坐标。
+严格按 `references/plan-schema.md` 写入，内容只取自 facts.md。**几何可以省略**：
+`rect`、`waypoints` 和图表 `values` 由 `layout.py` 确定性补齐；只有需要表达精确空间
+关系时才写显式坐标。图面预算：实体 ≤12、关系 ≤14、文本摘录 ≤60 字、图表系列
+≤4；超出预算的先删非主线内容，不靠缩小字号。一次写完整 plan.json，避免分多次
+响应拼接导致 JSON 截断。
 
 - `narrative` 四要素各自有来源；结论保留研究条件、对象和适用范围。
 - `panels` 默认按 question→method→results→conclusion 排列。结果区放最强证据，方法区只保留理解主线所需步骤。
 - `entities`/`relations` 名称照材料术语；一个实体一个稳定 ID；关系逐条核对方向。
+  生物机制图：膜/区室按证据用 `cell` 形状与膜内实体表达，激活=箭头、抑制=抑制符号、
+  结合=无箭头连线；分子层级（受体/激酶/转录因子）名称照原文。可参照
+  `examples/mechanism_plan.json` 的合成样式（示例，非正式答案）。
 - `charts` 给出真实 CSV 路径、`x_column` 与各系列 `column`；数值由布局器从 CSV 逐单元格读入
   （也可显式给出，但与 CSV 不符会被拒绝）。视觉通道、图例和单位一一对应。
 - `texts` 中的结论、图注、比例尺、样本量、统计标记只写材料明确支持的内容。
@@ -140,7 +154,7 @@ python3 "$SKILL_DIR/scripts/validate.py" /app/work/plan.json \
   --edit-report /app/output/source_edit_report.json
 ```
 
-机械检查 PASS 后，再对照材料逐项复核：
+机械检查 PASS 后，再对照 facts.md 与材料逐项复核（不是凭记忆）：
 
 1. 四要素是否忠实且结果区为主证据，结论是否越过研究条件。
 2. 每个实体名称、层级、空间位置、数量是否一致；每条关系方向与符号是否有依据。
@@ -170,7 +184,9 @@ slides.pdf/png 真实预览、render/check 报告和 result.json。PPTX 失败�
 
 ## 5. 异常与最小示例
 
-异常矩阵、重试边界和最小保存顺序见 `references/failure-playbook.md`。完整可运行接口见 `references/minimal-example.md`；其中全部科学内容和数值均明确标为合成示例，不是正式案例答案。
+异常矩阵、重试边界和最小保存顺序见 `references/failure-playbook.md`。完整可运行接口见
+`references/minimal-example.md`；生物机制样式见 `examples/mechanism_plan.json`。其中全部
+科学内容和数值均明确标为合成示例，不是正式案例答案。
 
 提交前最后检查：
 

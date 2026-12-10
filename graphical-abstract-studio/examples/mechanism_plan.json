@@ -1,0 +1,74 @@
+{
+  "meta": {
+    "case_id": "MECHANISM-SYNTHETIC-EXAMPLE",
+    "kind": "mechanism",
+    "operation": "create",
+    "title": "SYNTHETIC MECHANISM EXAMPLE — NOT A FORMAL CASE",
+    "version": "example-1.0",
+    "require_four_part": true,
+    "human_confirmation": "not_performed"
+  },
+  "narrative": {
+    "question": {
+      "text": "Does signal X alter pathway response in synthetic cells?",
+      "source": {"file": "mechanism_source.md", "section": "Question", "quote": "Does signal X alter pathway response in synthetic cells?"}
+    },
+    "method": {
+      "text": "X binds receptor R; R activates kinase K; K increases response regulator Rr.",
+      "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "binding activates kinase K, which increases response regulator Rr."}
+    },
+    "results": {
+      "text": "Basal 2.0; Signal X 5.0 example units.",
+      "source": {"file": "mechanism_data.csv", "record": "rows 2-3, column response", "quote": "Basal,2.0; Signal X,5.0"}
+    },
+    "conclusion": {
+      "text": "Signal X raises pathway output only within this synthetic example.",
+      "source": {"file": "mechanism_source.md", "section": "Conclusion", "quote": "Within this synthetic example, signal X raises the response pathway output."}
+    }
+  },
+  "panels": [
+    {"id": "question", "title": "1  QUESTION", "stage": "question", "source": {"file": "mechanism_source.md", "section": "Question", "quote": "Does signal X alter pathway response in synthetic cells?"}},
+    {"id": "method", "title": "2  MECHANISM", "stage": "method", "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "Cell membrane encloses the synthetic cell"}},
+    {"id": "results", "title": "3  RESULTS", "stage": "results", "source": {"file": "mechanism_data.csv", "record": "rows 2-3", "quote": "Basal,2.0; Signal X,5.0"}},
+    {"id": "conclusion", "title": "4  CONCLUSION", "stage": "conclusion", "source": {"file": "mechanism_source.md", "section": "Conclusion", "quote": "Within this synthetic example, signal X raises the response pathway output."}}
+  ],
+  "entities": [
+    {"id": "cell", "panel": "question", "label": "Synthetic cell", "shape": "cell", "fill": "#E8F3FA", "stroke": "#0072B2", "font_size": 22, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "Cell membrane encloses the synthetic cell"}},
+    {"id": "signal-x", "panel": "method", "label": "Signal X", "shape": "particle", "fill": "#FDEBD0", "stroke": "#D55E00", "font_size": 22, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "receptor R binds signal X"}},
+    {"id": "receptor-r", "panel": "method", "label": "Receptor R", "shape": "roundrect", "fill": "#EAF6F1", "stroke": "#009E73", "font_size": 22, "note": "membrane", "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "receptor R binds signal X at the membrane"}},
+    {"id": "kinase-k", "panel": "method", "label": "Kinase K", "shape": "ellipse", "fill": "#F9EBEA", "stroke": "#B03A2E", "font_size": 22, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "binding activates kinase K"}},
+    {"id": "regulator-rr", "panel": "method", "label": "Response regulator Rr", "shape": "roundrect", "fill": "#FEF9E7", "stroke": "#B7950B", "font_size": 20, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "which increases response regulator Rr"}},
+    {"id": "inhibitor-i", "panel": "method", "label": "Inhibitor I", "shape": "hexagon", "fill": "#F4F6F7", "stroke": "#7B7D7D", "font_size": 20, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "Inhibitor I blocks kinase K"}},
+    {"id": "response-out", "panel": "results", "label": "Response", "shape": "roundrect", "fill": "#FFF3E6", "stroke": "#D55E00", "font_size": 22, "source": {"file": "mechanism_data.csv", "record": "column response", "quote": "condition,response"}},
+    {"id": "takeaway", "panel": "conclusion", "label": "Higher response\n5.0 vs 2.0", "shape": "roundrect", "fill": "#F3ECF7", "stroke": "#6E56A3", "text_color": "#33254A", "font_size": 26, "uncertain": true, "source": {"file": "mechanism_source.md", "section": "Conclusion", "quote": "signal X raises the response pathway output"}}
+  ],
+  "relations": [
+    {"id": "binds", "from": "signal-x", "to": "receptor-r", "kind": "binding", "label": "binds", "color": "#D55E00", "width": 3, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "receptor R binds signal X"}},
+    {"id": "activates-k", "from": "receptor-r", "to": "kinase-k", "kind": "arrow", "label": "activates", "color": "#009E73", "width": 3, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "binding activates kinase K"}},
+    {"id": "increases-rr", "from": "kinase-k", "to": "regulator-rr", "kind": "arrow", "label": "increases", "color": "#B7950B", "width": 3, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "which increases response regulator Rr"}},
+    {"id": "inhibits-k", "from": "inhibitor-i", "to": "kinase-k", "kind": "inhibition", "label": "blocks", "color": "#7B7D7D", "width": 3, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "Inhibitor I blocks kinase K"}},
+    {"id": "leads-to-out", "from": "regulator-rr", "to": "response-out", "kind": "arrow", "label": "leads to", "color": "#B7950B", "width": 3, "source": {"file": "mechanism_source.md", "section": "Figure narrative", "quote": "which increases response regulator Rr"}}
+  ],
+  "charts": [
+    {
+      "id": "response-chart", "type": "bar",
+      "title": "Response", "x": [],
+      "series": [{"name": "Response", "color": "#D55E00", "column": "response"}],
+      "x_label": "Condition", "y_label": "Response (example units)", "unit": "example units",
+      "show_values": true, "csv": "mechanism_data.csv", "x_column": "condition",
+      "source": {"file": "mechanism_data.csv", "record": "rows 2-3, columns condition and response", "quote": "Basal,2.0; Signal X,5.0"}
+    }
+  ],
+  "texts": [
+    {"id": "title", "xy": [800, 62], "content": "SYNTHETIC MECHANISM EXAMPLE — NOT A FORMAL CASE", "role": "title", "font_size": 30, "align": "center", "width": 1480, "source": {"file": "mechanism_source.md", "section": "title", "quote": "MINIMAL SYNTHETIC MECHANISM EXAMPLE"}},
+    {"id": "scope", "xy": [800, 830], "content": "Example only: efficacy and generalization are not evaluated.", "role": "takeaway", "font_size": 22, "align": "center", "width": 1400, "source": {"file": "mechanism_source.md", "section": "Conclusion", "quote": "biological efficacy and generalization are not evaluated."}}
+  ],
+  "legend": [
+    {"label": "Response", "color": "#D55E00", "kind": "swatch"},
+    {"label": "activation", "color": "#009E73", "kind": "arrow"},
+    {"label": "inhibition", "color": "#7B7D7D", "kind": "inhibition"}
+  ],
+  "uncertainty": [
+    {"element": "takeaway", "issue": "This is synthetic example content, not biological evidence.", "disposition": "Keep the example-only scope label; do not generalize."}
+  ]
+}

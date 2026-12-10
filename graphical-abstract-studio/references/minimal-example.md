@@ -5,6 +5,7 @@
 ## 输入
 
 - `examples/minimal_plan.json`：四面板、细胞与处理实体、三条关系、一个柱状图、结论边界和不确定性。
+- `examples/mechanism_plan.json`（另附 `mechanism_source.md`、`mechanism_data.csv`）：膜内受体/激酶/抑制的机制样式合成示例，供生物机制类任务参考写法；同样不是正式案例答案。
 - `examples/minimal_source.md`：合成文本证据。
 - `examples/minimal_data.csv`：Control=2.0、Treatment=5.0 example units，仅用于验证逐单元格数据映射。
 

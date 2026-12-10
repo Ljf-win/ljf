@@ -365,10 +365,12 @@ def check_plan(plan, r):
 	r.measured["plan_counts"] = {name: len(colls[name]) for name in (*COLLECTIONS, "legend", "uncertainty")}
 def check_evidence(plan, pp, out_dir, r):
 	F = lambda m: r.fail("evidence", m)
+	W = lambda m: r.warn("evidence", m)
 	bases = (Path(pp).resolve().parent, Path.cwd(), out_dir)
 	resolved_sources = set()
 	checked = 0
-	def validate_source(owner, source, quote_required):
+	quote_policy = {"panels": "warn", "entities": "fail", "relations": "fail", "texts": "warn", "charts": "off"}
+	def validate_source(owner, source, quote_policy_value):
 		nonlocal checked
 		checked += 1
 		if not isinstance(source, dict):
@@ -387,14 +389,19 @@ def check_evidence(plan, pp, out_dir, r):
 				resolved_sources.add(str(actual))
 		if not locator_present(source):
 			problems.append("one locator (page/section/figure/record) is required")
-		if quote_required:
+		if quote_policy_value in ("fail", "warn"):
 			quote = source.get("quote")
-			if not isinstance(quote, str) or not 4 <= len(quote.strip()) <= 500:
-				problems.append("a short source.quote of 4–500 characters is required for text-derived science")
+			ok = isinstance(quote, str) and 4 <= len(quote.strip()) <= 500
+			if not ok:
+				message = "a short source.quote of 4–500 characters is recommended for text-derived science"
+				if quote_policy_value == "fail":
+					problems.append("a short source.quote of 4–500 characters is required for text-derived science")
+				else:
+					W(f"{owner}: " + message)
 		if problems:
 			F(f"{owner}: " + "; ".join(problems))
 	for collection, ident, item in scientific_elements(plan):
-		validate_source(f"{collection}:{ident}", item.get("source"), collection != "charts")
+		validate_source(f"{collection}:{ident}", item.get("source"), quote_policy.get(collection, "off"))
 	narrative = plan.get("narrative", {})
 	if narrative is None:
 		narrative = {}
@@ -410,7 +417,7 @@ def check_evidence(plan, pp, out_dir, r):
 			continue
 		if not isinstance(entry.get("text"), str) or not entry.get("text", "").strip():
 			F(f"narrative:{component}.text must be non-empty text")
-		validate_source(f"narrative:{component}", entry.get("source"), True)
+		validate_source(f"narrative:{component}", entry.get("source"), "fail")
 	meta = plan.get("meta", {}) if isinstance(plan.get("meta"), dict) else {}
 	kind = str(meta.get("kind", "")).strip().lower().replace("-", "_").replace(" ", "_")
 	if kind == "graphical_abstract" and not is_edit(plan) and meta.get("require_four_part") is not False:

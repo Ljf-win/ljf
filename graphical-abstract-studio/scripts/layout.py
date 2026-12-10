@@ -222,6 +222,55 @@ def route_relation(plan, entity_rects, panel_rects):
     return result
 
 
+def resolve_path(raw, bases):
+    path = Path(raw)
+    if path.is_absolute():
+        return str(path.resolve()) if path.is_file() else None
+    for base in bases:
+        candidate = base / path
+        if candidate.is_file():
+            return str(candidate.resolve())
+    return None
+
+
+def absolutize_sources(plan, bases):
+    """Rewrite every source.file and chart csv path to an absolute path so the
+    plan stays valid after being copied to another directory."""
+    def fix_source(obj):
+        if not isinstance(obj, dict):
+            return
+        source = obj.get("source")
+        if isinstance(source, dict):
+            raw = source.get("file")
+            if isinstance(raw, str) and raw.strip():
+                found = resolve_path(raw, bases)
+                if found is not None:
+                    source["file"] = found
+        for key, value in list(obj.items()):
+            if key == "source":
+                continue
+            if isinstance(value, dict):
+                fix_source(value)
+            elif isinstance(value, list):
+                for item in value:
+                    fix_source(item)
+    for collection in ("panels", "entities", "relations", "texts", "charts", "legend"):
+        for item in plan.get(collection, []) or []:
+            fix_source(item)
+    narrative = plan.get("narrative")
+    if isinstance(narrative, dict):
+        for component in narrative.values():
+            fix_source(component)
+    for chart in plan.get("charts", []) or []:
+        if not isinstance(chart, dict):
+            continue
+        raw = chart.get("csv")
+        if isinstance(raw, str) and raw.strip():
+            found = resolve_path(raw, bases)
+            if found is not None:
+                chart["csv"] = found
+
+
 def fill_geometry(plan, bases):
     meta = plan["meta"]
     meta.setdefault("canvas_px", [1600, 900])
@@ -245,6 +294,7 @@ def fill_geometry(plan, bases):
     for r in plan.get("relations", []):
         if "waypoints" not in r and r["id"] in routes:
             r["waypoints"] = routes[r["id"]]
+    absolutize_sources(plan, bases)
     return plan
 
 
