@@ -988,6 +988,43 @@ def command_audit(args: argparse.Namespace) -> int:
                     report["render"]["title_text_not_extracted"] = title_findings
                     if title_findings:
                         report["warnings"].append("Some expected title text was not extracted from rendered PDF; visually inspect those pages")
+    if plan:
+        slides = plan.get("slides", [])
+        roles = [str(item.get("role", "content")) for item in slides]
+        claims = [(path, item) for item in slides for path, item in iter_claim_objects(item)]
+        claims_with_evidence = [path for path, item in claims if item.get("evidence_ids")]
+        evidence_records = [item for item in slides for item in item.get("evidence", [])]
+        action_titles = [item for item in slides
+                         if norm(item.get("title")) and len(norm(item.get("title"))) >= 8 and norm(item.get("title")).lower() not in GENERIC_TITLES]
+        agent_review = "present" if isinstance(report.get("review"), dict) else "required"
+        report["coverage_evidence"] = {
+            "purpose": "Deterministic presence record for the six scored rubric elements; presence is not correctness and agent review remains required.",
+            "paper_narrative": {"slide_count": len(slides), "roles": roles, "content_slide_count": len([r for r in roles if r not in ("cover", "agenda", "section", "closing", "qa", "references")]),
+                                "action_title_count": len(action_titles), "title_evidence_page_count": len([s for s in slides if s.get("title_evidence_ids")]),
+                                "agent_review": agent_review},
+            "page_structure": {"per_slide": [{"slide": index + 1, "role": role, "layout_used": next((item.get("layout_name") for item in inspection.get("slides", []) if item.get("slide_number") == index + 1), None),
+                                              "bullets": len(item.get("bullets", [])), "visuals": len(item.get("visuals", [])),
+                                              "tables": len(item.get("tables", [])), "charts": len(item.get("charts", []))}
+                                             for index, (item, role) in enumerate(zip(slides, roles))]},
+            "figure_citation": {"visual_count": sum(len(item.get("visuals", [])) for item in slides),
+                                "table_count": sum(len(item.get("tables", [])) for item in slides),
+                                "chart_count": sum(len(item.get("charts", [])) for item in slides),
+                                "evidence_record_count": len(evidence_records),
+                                "evidence_with_locator_count": len([e for e in evidence_records if norm(e.get("locator"))]),
+                                "claim_count": len(claims), "claim_with_evidence_count": len(claims_with_evidence)},
+            "talk_track": {"slides_with_notes_in_plan": len([s for s in slides if norm(s.get("notes"))]),
+                           "total_duration_seconds": sum(float(s.get("duration_seconds", 0) or 0) for s in slides),
+                           "timing_seconds": plan.get("timing_seconds"),
+                           "notes_verified_against_deck": report.get("structural", {}).get("status")},
+            "template_constraint": {"masters": len(inspection.get("masters", [])), "layouts": len(next(iter(inspection.get("masters", [])), {}).get("layouts", [])),
+                                   "relationship_chains": inspection.get("relationship_chains"),
+                                   "template_preservation_labels": list((report.get("structural", {}).get("template_preservation") or {}).keys())},
+            "export_render": {"pdf_sha256_present": bool(report.get("render", {}).get("pdf_sha256")),
+                              "pdf_page_count": report.get("render", {}).get("pdf_page_count"),
+                              "png_page_count": len(report.get("render", {}).get("png_pages", [])),
+                              "contact_sheet_present": bool(report.get("render", {}).get("contact_sheet")),
+                              "unembedded_font_candidates": report.get("render", {}).get("unembedded_font_candidates", [])},
+        }
     report["output_freshness"] = {"deck_mtime": deck.stat().st_mtime, "audit_mtime": time.time()}
     output_path = Path(args.out).resolve()
     json_dump(output_path, report)

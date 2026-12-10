@@ -156,8 +156,7 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
 `complete` 请求遇到 PPTX/PDF/PNG 缺失或页数不符、结构/渲染失败、未解决几何错误、PPTX/PDF/PNG 哈希失配、缺少逐页 review record 时会降为 `partial`；不会从其他目录补旧预览，也不允许草稿覆盖实际状态。JSON Schema 类型不符或必需字段未解决同样标记 partial，未知必填数值/布尔/数组不补造成 `0/false/[]`。修复后重新 finalize，不能删除原始契约字段。确认 `/app/output` 至少包含：
 
 - `presentation.pptx`；可打开、可编辑、母版版式真实继承、讲稿存在；
-- `preview/presentation.pdf`、逐页 `slide-N.png` 与 `contact-sheet.png`；
-- `evidence_map.json`、`qa_report.json`、`delivery_manifest.json`；
+- `preview/presentation.pdf`、逐页 `slide-N.png` 与 `contact-sheet.png`；`evidence_map.json`、`qa_report.json`（含 `coverage_evidence` 六要素覆盖记录）、`delivery_manifest.json`；
 - `result.json`；含 case_id、原始契约字段、真实 sources/status/uncertainty/changes/checks。
 
 ## 异常处理

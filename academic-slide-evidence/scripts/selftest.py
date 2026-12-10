@@ -547,6 +547,11 @@ def main() -> int:
             assert audit["render"]["pdf_page_count"] == 4
             assert len(audit["render"]["png_pages"]) == 4
             assert Path(audit["render"]["contact_sheet"]).exists()
+            coverage = audit.get("coverage_evidence", {})
+            assert coverage.get("paper_narrative", {}).get("slide_count") == 4
+            assert coverage.get("figure_citation", {}).get("evidence_record_count") == 3
+            assert coverage.get("export_render", {}).get("png_page_count") == 4
+            checks.append({"name": "audit emits six-element rubric coverage evidence", "passed": True})
             review_notes = [
                 "Synthetic cover: title/subtitle and contact sheet checked; scientific claim not applicable.",
                 "E-M quote was checked on synthetic PDF page 2; rendered title and full protocol bullet checked.",
