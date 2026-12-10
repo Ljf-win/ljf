@@ -404,22 +404,65 @@ def cmd_finalize_result(args: argparse.Namespace) -> int:
     for key in ("status", "state"):
         if key in result:
             result[key] = status
-    for key in ("editable_presentation", "editable_source", "deck_path"):
-        if key in result and pptx.is_file() and not result[key]:
-            result[key] = "presentation.pptx"
-    for key in ("rendered_pdf", "export_artifact", "pdf_path"):
-        if key in result and pdf.is_file() and not result[key]:
-            result[key] = "presentation.pdf"
-    for key in ("sources",):
-        if key in result and isinstance(result[key], list) and not result[key]:
-            inventory = read_json(output / "source_inventory.json") if (output / "source_inventory.json").exists() else None
-            if isinstance(inventory, dict):
-                result[key] = [{"source_id": item.get("source_id")} for item in inventory.get("sources", [])]
+    def existing(name: str) -> str:
+        return name if (output / name).exists() else ""
+    filler: list[tuple[tuple[str, ...], str]] = [
+        (("presentation", "pptx", "deck", "slide"), existing("presentation.pptx")),
+        (("pdf", "render", "export"), existing("presentation.pdf")),
+        (("preview", "png", "image"), existing("preview/contact-sheet.png")),
+        (("evidence", "mapping", "map"), existing("evidence_map.final.json") or existing("evidence_map.json")),
+        (("notes", "speaker", "script"), existing("speaker_notes.md")),
+        (("qa", "question"), existing("qa.json")),
+        (("inventory", "source"), existing("source_inventory.json")),
+        (("plan",), existing("deck_plan.resolved.json")),
+        (("narrative",), existing("narrative_decisions.json")),
+        (("changes", "history", "record"), existing("changes.jsonl")),
+        (("audit",), existing("audit_report.json")),
+        (("review",), existing("visual_review.json")),
+        (("build",), existing("build_report.json")),
+    ]
+    unresolved: list[str] = []
+    for key, value in list(result.items()):
+        if not isinstance(key, str) or key in ("case_id", "status", "state"):
+            continue
+        if isinstance(value, str) and not value:
+            hit = next((target for needles, target in filler if target and any(n in key.lower() for n in needles)), "")
+            if hit:
+                result[key] = hit
+            else:
+                unresolved.append(key)
+        elif isinstance(value, list) and not value:
+            if "evidence" in key.lower() or "claim" in key.lower():
+                evmap_path = output / ("evidence_map.final.json" if (output / "evidence_map.final.json").exists() else "evidence_map.json")
+                if evmap_path.exists():
+                    evmap = read_json(evmap_path)
+                    if isinstance(evmap, dict):
+                        rows = []
+                        for slide_row in evmap.get("slides", []):
+                            for claim_row in slide_row.get("claims", []):
+                                rows.append({"slide_id": slide_row.get("slide_id"), "claim_id": claim_row.get("claim_id"), "evidence_ids": claim_row.get("evidence_ids", [])})
+                        if rows:
+                            result[key] = rows
+            elif "source" in key.lower():
+                inventory = read_json(output / "source_inventory.json") if (output / "source_inventory.json").exists() else None
+                if isinstance(inventory, dict):
+                    result[key] = [{"source_id": item.get("source_id")} for item in inventory.get("sources", [])]
+            if not result[key]:
+                unresolved.append(key)
+        elif isinstance(value, (dict, list)) and not value:
+            unresolved.append(key)
     if isinstance(result.get("uncertainty"), list):
-        if requested == "complete_candidate" and status == "partial":
-            note = "complete_candidate requested but audit/preview gates are not all satisfied; status kept partial."
+        if unresolved:
+            note = f"finalize could not derive values for contract fields: {', '.join(sorted(unresolved))}."
             if note not in result["uncertainty"]:
                 result["uncertainty"].append(note)
+    if isinstance(result.get("uncertainty"), list):
+        stale = "complete_candidate requested but audit/preview gates are not all satisfied; status kept partial."
+        if requested == "complete_candidate" and status == "partial":
+            if stale not in result["uncertainty"]:
+                result["uncertainty"].append(stale)
+        elif status == "complete_candidate" and stale in result["uncertainty"]:
+            result["uncertainty"] = [item for item in result["uncertainty"] if item != stale]
     change = {"timestamp": now(), "action": f"finalize_result_{status}", "status": status, "pptx_sha256": sha_file(pptx) if pptx.exists() else None}
     if isinstance(result.get("change_records"), list):
         result["change_records"].append(change)
@@ -1497,6 +1540,23 @@ def cmd_render(args: argparse.Namespace) -> int:
         raise PipelineError(f"render failed: {type(exc).__name__}: {exc}") from exc
 
 
+def cmd_assemble(args: argparse.Namespace) -> int:
+    """init-result + build + render in one call; stops at the first failure."""
+    case = args.case.resolve()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    steps: list[str] = []
+    cmd_init_result(argparse.Namespace(case=case, output=output / "result.json"))
+    steps.append("init_result")
+    cmd_build(argparse.Namespace(plan=args.plan, work=args.work, output=output, template=args.template, starting_deck=args.starting_deck))
+    steps.append("build")
+    cmd_render(argparse.Namespace(pptx=output / "presentation.pptx", work=args.work / "render", output=output, dpi=args.dpi, timeout=args.timeout))
+    steps.append("render")
+    event(output, "assemble", "ok", steps=steps)
+    print(json.dumps({"steps": steps, "output": str(output), "pptx": str(output / "presentation.pptx")}, ensure_ascii=False))
+    return 0
+
+
 def pptx_readback(path: Path) -> list[dict[str, Any]]:
     from pptx import Presentation
     prs = Presentation(str(path))
@@ -1858,6 +1918,8 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--case", type=Path, required=True); init.add_argument("--output", type=Path, required=True); init.set_defaults(func=cmd_init_result)
     finalize = sub.add_parser("finalize-result")
     finalize.add_argument("--case", type=Path, required=True); finalize.add_argument("--output", type=Path, required=True); finalize.add_argument("--status", choices=["partial", "failed", "complete_candidate"], required=True); finalize.set_defaults(func=cmd_finalize_result)
+    assemble = sub.add_parser("assemble")
+    assemble.add_argument("--case", type=Path, required=True); assemble.add_argument("--plan", type=Path, required=True); assemble.add_argument("--work", type=Path, required=True); assemble.add_argument("--output", type=Path, required=True); assemble.add_argument("--template", type=Path); assemble.add_argument("--starting-deck", type=Path); assemble.add_argument("--dpi", type=int, default=100); assemble.add_argument("--timeout", type=int, default=150); assemble.set_defaults(func=cmd_assemble)
     extract = sub.add_parser("extract-pdf")
     extract.add_argument("--pdf", type=Path, required=True); extract.add_argument("--out", type=Path, required=True); extract.add_argument("--images", action="store_true"); extract.add_argument("--dpi", type=int, default=130); extract.add_argument("--timeout", type=int, default=150); extract.set_defaults(func=cmd_extract_pdf)
     validate = sub.add_parser("validate-plan")

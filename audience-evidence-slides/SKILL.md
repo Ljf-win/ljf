@@ -17,7 +17,7 @@ description: 将已有论文、研究材料或起始 PPT 按指定报告目标�
 
 ## 调用入口
 
-将 `SKILL_DIR` 设为当前 Skill 目录，官方评测通常为 `/skills/weekly-skill`。脚本为 `scripts/deck_pipeline.py`。本文件包含必走流程；写计划时再读 `references/plan-schema.md`，选叙事和证据口径时读 `references/method.md`，遇到环境或依赖问题读 `USAGE.md`，按需读取以节省预算。
+将 `SKILL_DIR` 设为当前 Skill 目录，官方评测通常为 `/skills/weekly-skill`。脚本为 `scripts/deck_pipeline.py`。本文件包含必走流程；写计划前先快速浏览 `examples/journal-club/plan.json`（合成质量锚点，0 错误 0 警告，不要照抄页面顺序或数字），写计划时对照 `references/plan-schema.md` 与 `references/narrative-patterns.md`，选叙事和证据口径时读 `references/method.md`，遇到环境或依赖问题读 `USAGE.md`，按需读取以节省预算。
 
 ```bash
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" probe --input /input --work /app/work --output /app/output
@@ -66,11 +66,15 @@ $$
 
 ### 5. 构建可编辑 PPTX
 
-`build` 会自动先做计划校验，因此 `validate-plan` 只是单独想看报告时的可选步骤：
+`build` 会自动先做计划校验，因此 `validate-plan` 只是单独想看报告时的可选步骤。init、build、render 三步可用一次调用完成：
 
 ```bash
-python3 "$SKILL_DIR/scripts/deck_pipeline.py" build --plan /app/work/deck_plan.json --work /app/work --output /app/output
+python3 "$SKILL_DIR/scripts/deck_pipeline.py" assemble \
+  --case /input/case.json --plan /app/work/deck_plan.json \
+  --work /app/work --output /app/output
 ```
+
+需要逐步排查时，分开执行 `init-result`、`build --plan /app/work/deck_plan.json --work /app/work --output /app/output` 与 `render`。每次失败只修报告中列出的具体项，不要整体重写计划。
 
 三种模式不得混用：
 
@@ -99,7 +103,7 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" audit --case /input/case.json --pl
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" finalize-result --case /input/case.json --output /app/output --status complete_candidate
 ```
 
-`finalize-result` 会核对审计、PPTX、PDF 与视觉记录的实际哈希；门禁不全时自动保持 `partial`，不会把失败写成完成。若构建时使用 `--template` 或 `--starting-deck` 覆盖，审计必须带相同覆盖。审计返回 0 只是技术通过；科学核验仍由你完成。仍存在错误时保持 `partial`，写明可用产物与剩余限制。
+`finalize-result` 会核对审计、PPTX、PDF 与视觉记录的实际哈希，并按关键词把原合同中的路径、来源、证据映射等字段填为实际产物；门禁不全或无法推导的字段自动保持 `partial` 并写入不确定项，不会把失败写成完成。若构建时使用 `--template` 或 `--starting-deck` 覆盖，审计必须带相同覆盖。审计返回 0 只是技术通过；科学核验仍由你完成。仍存在错误时保持 `partial`，写明可用产物与剩余限制。
 
 ## 交付清单
 
@@ -122,7 +126,7 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" finalize-result --case /input/case
 
 ## 预算与最小验证
 
-900 秒 / 64 次请求内按这条顺序优先完成：读清单和 probe（约 3 次请求）→ 读原文关键部分（约 4 次）→ 一次写完计划（1–2 次）→ `build`（1 次）→ `render`（1 次）→ 查看联系表与逐页大图（2–4 次）→ `visual_review.json` + `finalize-result` + `audit`（2–3 次），全程约 15–20 次请求。每次 `build` 失败只修报告中列出的具体项，不要整体重写计划。若预算已过三分之二仍未保存 `presentation.pptx`，立即保存当前 partial 成果并停止新增步骤。重复运行使用同一实际输入和计划，避免手工修改报告。
+900 秒 / 64 次请求内按这条顺序优先完成：读清单和 probe（约 3 次请求）→ 浏览质量锚点示例（1 次）→ 读原文关键部分（约 4 次）→ 一次写完计划（1–2 次）→ `assemble`（1 次，含 init、build、真实渲染）→ 查看联系表与逐页大图（2–4 次）→ `visual_review.json` + `finalize-result` + `audit`（2–3 次），全程约 15–20 次请求。每次失败只修报告中列出的具体项，不要整体重写计划。若预算已过三分之二仍未保存 `presentation.pptx`，立即保存当前 partial 成果并停止新增步骤。重复运行使用同一实际输入和计划，避免手工修改报告。
 
 开发自测：
 

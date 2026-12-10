@@ -98,7 +98,7 @@ python3 "$SKILL_DIR/scripts/deck_pipeline.py" finalize-result \
 
 ## 5. 最小合成示例
 
-`examples/minimal/source.md` 和 `plan.json` 是完全合成的接口示例，不是正式案例、研究发现或参考答案。计划中的模板路径是占位符，调用时必须用实际模板覆盖：
+`examples/minimal/source.md` 和 `plan.json` 是接口最小示例；`examples/journal-club/` 是质量锚点示例（8 页组会计划，含叙事候选、覆盖矩阵与问答，已通过 `validate-plan`）。两者都是完全合成的材料，不是正式案例、研究发现或参考答案。计划中的模板路径是占位符，调用时必须用实际模板覆盖：
 
 ```bash
 python3 "$SKILL_DIR/scripts/deck_pipeline.py" build \
@@ -143,7 +143,7 @@ DECK_SOFFICE=none python3 "$SKILL_DIR/scripts/deck_pipeline.py" render \
 
 ## 7. 维护、复用与边界
 
-- 维护者：`Ljf-win`；当前文档对应 Skill 版本 `1.1.0`（2026-12-10），变更见 `CHANGELOG.md`，设计动机与边界见 `references/design-and-innovation.md`。
+- 维护者：`Ljf-win`；当前文档对应 Skill 版本 `1.2.0`（2026-12-10），变更见 `CHANGELOG.md`，设计动机与边界见 `references/design-and-innovation.md`。
 - 科学叙事、证据模型和计划 Schema 可独立复用；实际论文、模板和案例不随 Skill 内置。
 - 可按实际听众扩展叙事候选，但必须保留来源定位、结论边界和固定页数/时长约束。
 - 对 OLE、SmartArt、动画、数字签名、嵌入工作簿的编辑保真不作无损保证；保留页通过依赖闭包守卫，修改这些对象时需用实际 Office 环境追加验证。
