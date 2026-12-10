@@ -219,7 +219,7 @@ def pil_raster_pdf(png_path, out_pdf, width_mm):
         return 1, str(e)[:300]
 
 
-def mpl_vector_pdf(model_path, skill_root, out_pdf):
+def mpl_vector_pdf(model_path, skill_root, out_pdf, fmt="pdf"):
     """Vector PDF via matplotlib re-render of the drawing model."""
     if not model_path or not os.path.exists(model_path):
         return 127, "no model file for matplotlib re-render"
@@ -279,9 +279,9 @@ def mpl_vector_pdf(model_path, skill_root, out_pdf):
                         va="center",
                         fontweight="bold" if it.get("weight") == "bold" else "normal",
                         rotation=it.get("rotate") or 0)
-        fig.savefig(out_pdf, format="pdf")
+        fig.savefig(out_pdf, format=fmt)
         plt.close(fig)
-        return 0, "matplotlib vector PDF"
+        return 0, "matplotlib vector %s" % fmt.upper()
     except Exception as e:
         return 1, str(e)[:300]
 
@@ -348,6 +348,7 @@ def main():
     ap.add_argument("-o", "--out", required=True)
     ap.add_argument("--pdf", action="store_true")
     ap.add_argument("--eps", action="store_true")
+    ap.add_argument("--tiff", action="store_true")
     ap.add_argument("--dpi", type=int, default=300)
     ap.add_argument("--model", default=None)
     ap.add_argument("--skill-root", default=None)
@@ -436,19 +437,64 @@ def main():
                                         "checks": None,
                                         "note": "all PDF backends failed; see backend_failures"})
 
-    # --- EPS (opportunistic)
-    if args.eps and pdf_backend in ("cairosvg", "inkscape"):
+    # --- EPS (chain: cairosvg -> matplotlib re-render)
+    if args.eps:
         eps_path = os.path.join(args.out, name + ".eps")
-        try:
-            if pdf_backend == "cairosvg":
+
+        def eps_via_cairo():
+            try:
                 import cairosvg
+            except Exception:
+                return 127, "cairosvg not importable"
+            try:
                 cairosvg.svg2eps(url=args.svg, write_to=eps_path)
-                report["artifacts"].append({"path": eps_path, "format": "eps",
-                                            "backend": "cairosvg",
-                                            "size_bytes": os.path.getsize(eps_path)})
-        except Exception as e:
-            report["backend_failures"].append({"artifact": "eps", "backend": "cairosvg",
-                                               "code": 1, "note": str(e)[:200]})
+                return 0, "cairosvg EPS"
+            except Exception as e:
+                return 1, str(e)[:200]
+
+        eps_backends = [
+            ("cairosvg", eps_via_cairo),
+            ("matplotlib", lambda: mpl_vector_pdf(args.model, skill_root, eps_path, fmt="eps")),
+        ]
+        eps_ok, eps_backend = False, None
+        for bname, fn in eps_backends:
+            code, note = fn()
+            if code == 0 and os.path.exists(eps_path):
+                eps_ok, eps_backend = True, bname
+                break
+            report["backend_failures"].append({"artifact": "eps", "backend": bname,
+                                               "code": code, "note": note})
+            if os.path.exists(eps_path) and code != 0:
+                os.remove(eps_path)
+        if eps_ok:
+            report["artifacts"].append({"path": eps_path, "format": "eps",
+                                        "backend": eps_backend,
+                                        "size_bytes": os.path.getsize(eps_path)})
+
+    # --- TIFF (from the verified 300-dpi PNG, dpi metadata preserved)
+    if args.tiff:
+        tiff_path = os.path.join(args.out, "%s_%ddpi.tiff" % (name, args.dpi))
+
+        def tiff_via_pil():
+            try:
+                from PIL import Image
+            except Exception:
+                return 127, "PIL not importable"
+            try:
+                img = Image.open(png_path)
+                img.save(tiff_path, dpi=(args.dpi, args.dpi), compression="tiff_lzw")
+                return 0, "PIL TIFF"
+            except Exception as e:
+                return 1, str(e)[:200]
+
+        code, note = tiff_via_pil()
+        if code == 0 and os.path.exists(tiff_path):
+            report["artifacts"].append({"path": tiff_path, "format": "tiff",
+                                        "dpi": args.dpi, "backend": "PIL",
+                                        "size_bytes": os.path.getsize(tiff_path)})
+        else:
+            report["backend_failures"].append({"artifact": "tiff", "backend": "PIL",
+                                               "code": code, "note": note})
 
     with open(os.path.join(args.out, "export_report.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=1)
