@@ -32,22 +32,19 @@ description: 将真实论文或科研材料与指定 PPTX 模板或起始演示�
 
 在 `/app/work` 工作，最终产物写入 `/app/output`。不得修改 `/input` 或在 Skill 目录生成缓存。
 
+先在任何慢提取之前建立部分结果，随后以完整版本替换；即使 probe 或渲染耗尽预算，也已有诚实交付记录。
+
 ```bash
 SKILL=/skills/weekly-skill
+python3 "$SKILL/scripts/slideflow.py" finalize \
+  --case /input/case.json --output-dir /app/output --status partial
 python3 "$SKILL/scripts/slideflow.py" probe \
-  --input-dir /input --work-dir /app/work --output-dir /app/output
+  --input-dir /input --work-dir /app/work --output-dir /app/output --max-probe-seconds 90
 python3 "$SKILL/scripts/slideflow.py" inspect-pptx \
   --pptx ACTUAL_TEMPLATE.pptx --out /app/work/template.json
 ```
 
 如有起始 deck，也检查其 master/layout/placeholder、notes、原生表格/图表与对象关系。把实际模板、起始 deck、受众、语言、时长、页数和 output contract 记入工作简报。识别：`from_template` 或 `adapt_start_deck`；不要仅由文件名决定，须结合任务指令。
-
-尽早建立部分结果，随后以完整版本替换：
-
-```bash
-python3 "$SKILL/scripts/slideflow.py" finalize \
-  --case /input/case.json --output-dir /app/output --status partial
-```
 
 缺少 `python-pptx` 时停止 PPTX 编译；不得联网静默安装或改用空白 deck。LibreOffice、Poppler、Pillow、PyMuPDF、fontconfig 的可用性以 inventory 为准，缺少某项只使对应步骤 skipped/unavailable，不能写成 pass。
 
@@ -69,7 +66,9 @@ crop sidecar 记录来源页、bbox、DPI 和哈希。打开源页与 crop，检
 
 按 `assets/slide_plan.schema.json` 写 `/app/work/plan.json`。同时确定每页：role、行动式 title、title_evidence_ids、实际 layout 请求、正文/图表、逐项 evidence_ids、notes、duration_seconds、uncertainty 和 changes。所有内容页标题连读应构成论文论证链，不以“方法/结果/讨论”等泛标签代替主张。
 
-每页证据必须有 `evidence_id/source_file/page/locator/quote`。派生数值写 `allow_derived_numbers` 和可复算的 `derivation`。重绘表格/图表使用原生 table/chart 字段并保留源值；起始 deck 的迁移页填写真实 `source_slide` 和审阅后的 `migration`。
+每页证据必须有 `evidence_id/source_file/page/locator/quote`。派生数值写 `allow_derived_numbers` 和可复算的 `derivation`。重绘表格/图表使用原生 table/chart 字段并保留源值；起始 deck 的迁移页填写真实 `source_slide` 和审阅后的 `migration`。以 `source_shape` 引用源图/表/图时，该 ID 或名称必须存在且确实迁移，不能只写入声明而省略对象。数值锁也覆盖标题、讲稿、字幕、占位符文本、表头、类别与科学计数法；编辑性页码/步骤计数若被误判，应改写说明，而不是把事实性数值标为免检。
+
+原生 chart 支持 column、bar、line、area、pie。不要通过类别轴伪造 XY scatter；需要散点关系时优先保留真实论文图，或另行实现有独立 X/Y 数据与回归测试的扩展。
 
 ```bash
 python3 "$SKILL/scripts/slideflow.py" validate-plan \
@@ -100,7 +99,9 @@ python3 "$SKILL/scripts/deck_compiler.py" \
   --output /app/output/presentation.pptx --report /app/work/build.json
 ```
 
-编译失败时保留上一有效 checkpoint。不得通过无限缩字、整页截图化、删除必需证据或伪造原生对象来绕过错误。适配模式的保存后检查会比较原生表格单元格、图表类别/系列、图片和工作簿；失败时根据 build report 的 source_shape/rId 定位修复。
+编译失败时保留上一有效 checkpoint。不得通过无限缩字、整页截图化、删除必需证据或伪造原生对象来绕过错误。适配模式的保存后检查会比较原生表格单元格、图表类别/系列、图片和工作簿；失败时根据 build report 的 source_shape/rId 定位修复。跨包迁移递归克隆并唯一命名相关 OPC 部件，防止模板 layout 的 `image1.png/chart1.xml` 与源资源同名时互相覆盖；重复 partname 或 ZIP 条目仍应阻止交付。
+
+正文与默认图/表共享同一容器时，显式坐标和已声明占位符优先，其余对象按网格分区。该机制不替代科学性布局判断；layout/master 上的对象、讲稿内容与实际导出仍须逐页查看。
 
 ### 5. 真实渲染、逐页审计与一轮定向修复
 
@@ -111,9 +112,35 @@ python3 "$SKILL/scripts/slideflow.py" audit \
   --out /app/output/qa_report.json --min-font-pt ACTUAL_FLOOR
 ```
 
-检查 QA、contact sheet 和异常页大图；至少覆盖文字最多、图表最多、迁移、标题换行及任何告警页。核对：精确页数、完整性、图号/正文、讲稿、溢出/遮挡、缺字/字体替换、图片比例、表格/图表、页脚页码和跨页一致性。技术检查不认证科学质量。
+检查 QA、contact sheet 和异常页大图；至少覆盖文字最多、图表最多、迁移、标题换行及任何告警页。核对：精确页数、完整性、图号/正文、讲稿、溢出/遮挡、缺字/字体替换、图片比例、表格/图表、页脚页码和跨页一致性。技术检查不认证科学质量，layout/master 上的几何对象也不能仅靠页内形状扫描排除遮挡。
 
-需要修改时回到 plan，保存上一轮可用 checkpoint，再执行 validate → build → audit。只保留与最终 deck 哈希一致的报告与预览；余量不足时优先修复科学错误、错误图号、缺图、不可读和契约缺失，不扩展新功能。
+完成逐页复核后写 `/app/work/review-record.json`，并从 QA 复制确切 deck 哈希。`pages` 必须覆盖每页，每页 note 写实际核对的证据、源页和渲染对象，不得复制同一句空泛结论。
+
+```json
+{
+  "deck_sha256": "COPY_EXACT_DECK_SHA256_FROM_QA",
+  "reviewer": "ACTUAL_REVIEWING_AGENT",
+  "reviewed_at": "ACTUAL_ISO8601_TIME",
+  "scientific_review": {"status": "reviewed"},
+  "visual_review": {"status": "reviewed"},
+  "pages": [
+    {"slide": 1, "scientific_status": "not_applicable",
+     "visual_status": "reviewed", "note": "ACTUAL_SOURCE_AND_RENDER_REVIEW_NOTE"}
+  ]
+}
+```
+
+内容页的 `scientific_status` 应为 `reviewed`；仅无事实主张的封面/节页可用 `not_applicable`，但仍须检查 visual。对已查看并可解释的 blank-page、title-extraction 或 overlap finding，在 record 中加入 `resolved_findings`：`kind/slide/reason`；未解决项不可用笼统声明覆盖。随后绑定该记录重跑最终 audit：
+
+```bash
+python3 "$SKILL/scripts/slideflow.py" audit \
+  --deck /app/output/presentation.pptx --plan /app/work/plan.json \
+  --template ACTUAL_TEMPLATE.pptx --render-dir /app/output/preview \
+  --out /app/output/qa_report.json --min-font-pt ACTUAL_FLOOR \
+  --review-record /app/work/review-record.json --max-render-seconds 420
+```
+
+需要修改时回到 plan，保存上一轮可用 checkpoint，再执行 validate → build → audit → review。deck 改变后必须重写 review 的哈希并看新渲染；只保留与最终 deck 哈希一致的报告与预览。余量不足时优先修复科学错误、错误图号、缺图、不可读和契约缺失，不扩展新功能。
 
 ### 6. 最终化与独立复核
 
@@ -126,7 +153,7 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
   --draft /app/work/result-draft.json --status complete
 ```
 
-`complete` 请求遇到 PPTX/PDF/PNG 缺失、结构/几何/渲染失败、预览或 deck 哈希失配时会降为 `partial`。JSON Schema 类型不符或必需字段未解决也会标记 partial；修复草稿后重新 finalize，不能删除原始契约字段。确认 `/app/output` 至少包含：
+`complete` 请求遇到 PPTX/PDF/PNG 缺失或页数不符、结构/渲染失败、未解决几何错误、PPTX/PDF/PNG 哈希失配、缺少逐页 review record 时会降为 `partial`；不会从其他目录补旧预览，也不允许草稿覆盖实际状态。JSON Schema 类型不符或必需字段未解决同样标记 partial，未知必填数值/布尔/数组不补造成 `0/false/[]`。修复后重新 finalize，不能删除原始契约字段。确认 `/app/output` 至少包含：
 
 - `presentation.pptx`；可打开、可编辑、母版版式真实继承、讲稿存在；
 - `preview/presentation.pdf`、逐页 `slide-N.png` 与 `contact-sheet.png`；
@@ -139,4 +166,4 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
 
 ## 维护与验证
 
-`python3 scripts/selftest.py` 只使用临时合成材料，覆盖正向编译/渲染、伪造数值、错页、溢出、图片拉伸、旧审计、篡改预览、原生图表/表格迁移和类型化 output contract。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。
+`python3 scripts/selftest.py` 只使用临时合成材料，覆盖真实继承/渲染、伪造数值与错页、CJK/fallback 与字号下限、共享容器分区、跨包媒体/图表/工作簿冲突、source_shape 验证、sections/custom shows 清理、PDF/PNG/旧审计、原生迁移、契约状态和逐页复核门控。可用 `--report` 和独立 `--artifacts` 输出真实测试记录及联系表。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。

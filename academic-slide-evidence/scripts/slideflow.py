@@ -9,10 +9,12 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import subprocess
@@ -64,6 +66,19 @@ def norm(value: Any) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def exported_text_contains(expected: str, page_text: str) -> bool:
+    normalized_expected = norm(expected)
+    if normalized_expected and normalized_expected in norm(page_text):
+        return True
+    expected_characters = [character for character in normalized_expected if not character.isspace()]
+    if not expected_characters:
+        return True
+    page_characters = iter(character for character in norm(page_text) if not character.isspace())
+    # Chart labels may interleave wrapped title lines; require every title character in its original order.
+    return all(any(page_character == expected_character for page_character in page_characters)
+               for expected_character in expected_characters)
+
+
 def resolve_path(base: str | Path, value: str | Path) -> Path:
     path = Path(value).expanduser()
     return path.resolve() if path.is_absolute() else (Path(base) / path).resolve()
@@ -104,7 +119,18 @@ def page_ranges(value: str) -> list[int]:
     return sorted(pages)
 
 
+SOURCE_PAGE_CACHE: dict[tuple[Any, ...], list[str]] = {}
+
+
+def cache_key(kind: str, path: Path) -> tuple[Any, ...]:
+    stat = path.stat()
+    return kind, str(path.resolve()), stat.st_mtime_ns, stat.st_size
+
+
 def source_text_from_pptx(path: Path) -> list[str]:
+    key = cache_key("pptx", path)
+    if key in SOURCE_PAGE_CACHE:
+        return SOURCE_PAGE_CACHE[key]
     try:
         from pptx import Presentation
         presentation = Presentation(str(path))
@@ -117,12 +143,16 @@ def source_text_from_pptx(path: Path) -> list[str]:
                 if getattr(shape, "has_table", False):
                     texts.extend(cell.text for row in shape.table.rows for cell in row.cells)
             pages.append("\n".join(texts))
+        SOURCE_PAGE_CACHE[key] = pages
         return pages
     except Exception as exc:
         raise RuntimeError(f"Cannot extract PPTX text: {path}: {exc}") from exc
 
 
 def source_text_from_docx(path: Path) -> list[str]:
+    key = cache_key("docx", path)
+    if key in SOURCE_PAGE_CACHE:
+        return SOURCE_PAGE_CACHE[key]
     try:
         with zipfile.ZipFile(path) as archive:
             root = ET.fromstring(archive.read("word/document.xml"))
@@ -132,9 +162,18 @@ def source_text_from_docx(path: Path) -> list[str]:
                 "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"))
             if text:
                 paragraphs.append(text)
-        return ["\n".join(paragraphs)]
+        pages = ["\n".join(paragraphs)]
+        SOURCE_PAGE_CACHE[key] = pages
+        return pages
     except Exception as exc:
         raise RuntimeError(f"Cannot extract DOCX text: {path}: {exc}") from exc
+
+
+def text_file_pages(path: Path) -> list[str]:
+    key = cache_key("text", path)
+    if key not in SOURCE_PAGE_CACHE:
+        SOURCE_PAGE_CACHE[key] = path.read_text(encoding="utf-8", errors="replace").split("\f")
+    return SOURCE_PAGE_CACHE[key]
 
 
 def extract_pdf(path: Path, destination: Path, timeout: int = 240) -> dict[str, Any]:
@@ -151,6 +190,37 @@ def extract_pdf(path: Path, destination: Path, timeout: int = 240) -> dict[str, 
         pages.pop()
     return {"status": "ok", "text_path": str(destination), "page_count": len(pages),
             "nonempty_pages": sum(bool(page.strip()) for page in pages), "command": result["command"]}
+
+
+def template_referenced_assets(archive: zipfile.ZipFile, names: set[str]) -> set[str]:
+    """Return media/chart/workbook parts reachable from masters/layouts, not example-slide-only assets."""
+    pending = {name for name in names if name.startswith(("ppt/slideMasters/", "ppt/slideLayouts/")) and name.endswith(".xml")}
+    visited: set[str] = set()
+    assets: set[str] = set()
+    while pending:
+        source = pending.pop()
+        if source in visited:
+            continue
+        visited.add(source)
+        rel_name = f"{posixpath.dirname(source)}/_rels/{posixpath.basename(source)}.rels"
+        if rel_name not in names:
+            continue
+        try:
+            root = ET.fromstring(archive.read(rel_name))
+        except ET.ParseError:
+            continue
+        for rel in root:
+            if rel.attrib.get("TargetMode") == "External":
+                continue
+            target = rel.attrib.get("Target", "")
+            if not target:
+                continue
+            part_name = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(source), target))
+            if part_name.startswith(("ppt/media/", "ppt/charts/", "ppt/embeddings/", "ppt/diagrams/")):
+                assets.add(part_name)
+            if part_name in names and part_name not in visited and part_name.endswith((".xml", ".bin")) and not part_name.startswith("ppt/slides/"):
+                pending.add(part_name)
+    return assets
 
 
 def inspect_presentation(path: str | Path) -> dict[str, Any]:
@@ -215,6 +285,10 @@ def inspect_presentation(path: str | Path) -> dict[str, Any]:
                     name: hashlib.sha256(archive.read(name)).hexdigest()
                     for name in sorted(names) if name.startswith(prefix) and name.endswith(".xml")
                 }
+            referenced_assets = template_referenced_assets(archive, names)
+            protected["referenced_assets"] = {
+                name: hashlib.sha256(archive.read(name)).hexdigest() for name in sorted(referenced_assets)
+            }
             report["protected_part_sha256"] = protected
     except Exception as exc:
         report["package_test"] = "failed"
@@ -232,6 +306,7 @@ def placeholder_record(shape: Any) -> dict[str, Any]:
 
 
 def command_probe(args: argparse.Namespace) -> int:
+    probe_deadline = time.monotonic() + args.max_probe_seconds
     input_dir = Path(args.input_dir).resolve()
     work_dir = Path(args.work_dir).resolve()
     output_dir = Path(args.output_dir).resolve()
@@ -270,14 +345,18 @@ def command_probe(args: argparse.Namespace) -> int:
         record: dict[str, Any] = {"path": str(source), "relative_path": str(source.relative_to(input_dir)),
                                   "bytes": source.stat().st_size, "sha256": sha256_file(source)}
         suffix = source.suffix.lower()
-        if suffix in (".pptx", ".pptm"):
+        if suffix in (".pptx", ".pptm") and time.monotonic() < probe_deadline:
             record["presentation_inspection"] = inspect_presentation(source)
+        elif suffix in (".pptx", ".pptm"):
+            record["presentation_inspection"] = {"status": "skipped", "reason": "probe time budget exhausted"}
         record["role_hint"] = ("case" if source.name == "case.json" else "task" if source.name == "task.md" else
                                "paper_or_material" if suffix == ".pdf" else "presentation" if suffix in (".pptx", ".pptm") else "resource")
         inventory["files"].append(record)
         if suffix == ".pdf":
             extraction_path = work_dir / "sources" / f"{source.stem}-{record['sha256'][:10]}.txt"
-            extraction = extract_pdf(source, extraction_path)
+            remaining = probe_deadline - time.monotonic()
+            extraction = (extract_pdf(source, extraction_path, timeout=max(1, min(240, int(remaining)))) if remaining > 0 else
+                          {"status": "failed", "error": "probe time budget exhausted before PDF extraction"})
             inventory["pdf_extractions"][str(source)] = extraction
             if extraction.get("status") != "ok" or extraction.get("nonempty_pages", 0) == 0:
                 inventory["warnings"].append(f"PDF requires visual/OCR handling or failed extraction: {source}")
@@ -392,8 +471,7 @@ def evidence_text(evidence: dict[str, Any], plan_dir: Path, input_dir: Path, inv
         extraction_path = resolve_path(plan_dir, extraction_override)
         if not extraction_path.exists():
             return "", f"Declared text_extraction does not exist: {extraction_path}"
-        text = extraction_path.read_text(encoding="utf-8", errors="replace")
-        pages = text.split("\f")
+        pages = text_file_pages(extraction_path)
         page = int(evidence.get("page", 1))
         return (pages[page - 1] if 0 < page <= len(pages) else ""), None
     suffix = source.suffix.lower()
@@ -406,13 +484,13 @@ def evidence_text(evidence: dict[str, Any], plan_dir: Path, input_dir: Path, inv
         if not extraction or extraction.get("status") != "ok":
             return "", f"No successful PDF extraction for {source}; use a genuine OCR/PDF extraction and declare text_extraction"
         text_path = Path(extraction["text_path"])
-        pages = text_path.read_text(encoding="utf-8", errors="replace").split("\f")
+        pages = text_file_pages(text_path)
     elif suffix == ".pptx":
         pages = source_text_from_pptx(source)
     elif suffix == ".docx":
         pages = source_text_from_docx(source)
     elif suffix in (".txt", ".md", ".csv", ".json", ".yaml", ".yml", ".tsv"):
-        pages = source.read_text(encoding="utf-8", errors="replace").split("\f")
+        pages = text_file_pages(source)
     else:
         return "", f"Unsupported evidence text source: {source}"
     page = int(evidence.get("page", 1))
@@ -422,25 +500,40 @@ def evidence_text(evidence: dict[str, Any], plan_dir: Path, input_dir: Path, inv
 
 
 NUMERIC_RE = re.compile(
-    r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+\.\d+|\d+%|"
-    r"\d+(?:\.\d+)?\s?(?:nm|mm|cm|km|ms|min|mM|µM|μM|eV|keV|MeV|GeV|kPa|MPa|GPa|kHz|MHz|GHz|mA|mV|kW|kJ|mol|Hz|Pa|m|K|V|A|W|J|s|h))(?![\w.])",
+    r"(?<![\w.])[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?"
+    r"(?:\s?(?:%|％|units?|nm|mm|cm|km|ms|min|mM|µM|μM|eV|keV|MeV|GeV|kPa|MPa|GPa|kHz|MHz|GHz|mA|mV|kW|kJ|mol|Hz|Pa|m|K|V|A|W|J|s|h))?(?![\w.])",
     re.IGNORECASE,
 )
+NUMBER_PART_RE = re.compile(r"^([-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?)(.*)$")
 
 
-def numeric_tokens(text: str) -> list[str]:
-    return [norm(match.group(0)).replace(" ", "") for match in NUMERIC_RE.finditer(text)]
+def canonical_numeric(token: str) -> tuple[str, str] | None:
+    match = NUMBER_PART_RE.match(norm(token).replace(" ", ""))
+    if not match:
+        return None
+    raw, unit = match.groups()
+    try:
+        value = Decimal(raw.replace(",", "").replace("−", "-"))
+        normalized = format(value.normalize(), "f")
+    except InvalidOperation:
+        return None
+    unit = unit.replace("％", "%").replace("µ", "μ").lower()
+    return normalized, unit
+
+
+def numeric_tokens(value: str) -> list[str]:
+    return [norm(match.group(0)).replace(" ", "") for match in NUMERIC_RE.finditer(value)]
 
 
 def numeric_in_text(token: str, text: str) -> bool:
-    normalized = norm(text).replace(" ", "")
-    alternatives = {token, token.replace(",", ""), token.replace("%", " %"), token.replace("%", "％")}
-    expanded = set(alternatives)
-    for item in list(alternatives):
-        match = re.match(r"^([-+]?(?:\d+(?:\.\d+)?))([A-Za-zµμ]+)$", item)
-        if match:
-            expanded.add(match.group(1) + " " + match.group(2))
-    return any(norm(candidate).replace(" ", "") in normalized.replace("％", "%") for candidate in expanded)
+    target = canonical_numeric(token)
+    if target is None:
+        return False
+    for candidate_token in numeric_tokens(text):
+        candidate = canonical_numeric(candidate_token)
+        if candidate and candidate[0] == target[0] and (not target[1] or not candidate[1] or candidate[1] == target[1]):
+            return True
+    return False
 
 
 def iter_claim_objects(slide: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
@@ -451,6 +544,8 @@ def iter_claim_objects(slide: dict[str, Any]) -> Iterable[tuple[str, dict[str, A
         for index, value in enumerate(values):
             if isinstance(value, dict):
                 yield f"placeholder_text.{block_name}[{index}]", value
+            else:
+                yield f"placeholder_text.{block_name}[{index}]", {"text": str(value), "evidence_ids": []}
     for kind in ("visuals", "tables", "charts"):
         for index, item in enumerate(slide.get(kind, [])):
             yield f"{kind}[{index}]", item
@@ -525,6 +620,18 @@ def validate_plan_document(plan: dict[str, Any], plan_dir: Path, input_dir: Path
         for title_evidence in slide.get("title_evidence_ids", []):
             if title_evidence not in evidence_by_id:
                 errors.append(prefix + " title references unknown evidence_id " + str(title_evidence))
+        title_ids = [item for item in slide.get("title_evidence_ids", []) if item in evidence_by_id]
+        title_quote = " ".join(norm(evidence_by_id[item].get("quote")) for item in title_ids)
+        title_missing = [token for token in numeric_tokens(title) if not numeric_in_text(token, title_quote)]
+        if title_missing and role not in ("cover", "agenda", "section", "closing", "qa", "references"):
+            errors.append(prefix + " title numeric tokens are absent from title evidence: " + ", ".join(title_missing))
+        subtitle = norm(slide.get("subtitle"))
+        if subtitle:
+            subtitle_ids = [item for item in slide.get("subtitle_evidence_ids", title_ids) if item in evidence_by_id]
+            subtitle_quote = " ".join(norm(evidence_by_id[item].get("quote")) for item in subtitle_ids)
+            subtitle_missing = [token for token in numeric_tokens(subtitle) if not numeric_in_text(token, subtitle_quote)]
+            if subtitle_missing and role not in ("cover", "agenda", "section", "closing", "qa", "references"):
+                errors.append(prefix + " subtitle numeric tokens are unsupported: " + ", ".join(subtitle_missing))
         for claim_path, claim in iter_claim_objects(slide):
             claim_count += 1
             ids = claim.get("evidence_ids", [])
@@ -540,6 +647,12 @@ def validate_plan_document(plan: dict[str, Any], plan_dir: Path, input_dir: Path
             combined_quote = " ".join(norm(evidence_by_id[item].get("quote")) for item in ids)
             combined_page = " ".join(source_quotes.get(item, "") for item in ids)
             text_parts = [str(claim.get("text", "")), str(claim.get("caption", ""))]
+            for field_name in ("columns", "categories"):
+                values = claim.get(field_name, [])
+                if isinstance(values, list):
+                    text_parts.extend(str(value) for value in values)
+            for field_name in ("chart_title", "value_axis_title", "category_axis_title"):
+                text_parts.append(str(claim.get(field_name, "")))
             for row in claim.get("rows", []) if isinstance(claim.get("rows"), list) else []:
                 if isinstance(row, list):
                     text_parts.extend(str(cell) for cell in row)
@@ -562,6 +675,11 @@ def validate_plan_document(plan: dict[str, Any], plan_dir: Path, input_dir: Path
         for visual in slide.get("visuals", []):
             if visual.get("kind", "image") == "image" and not visual.get("path") and not visual.get("source_shape"):
                 errors.append(prefix + " image visual requires path or source_shape")
+        notes_ids = [item for item in slide.get("notes_evidence_ids", list(evidence_by_id)) if item in evidence_by_id]
+        notes_quote = " ".join(norm(evidence_by_id[item].get("quote")) for item in notes_ids)
+        notes_missing = [token for token in numeric_tokens(str(slide.get("notes", ""))) if not numeric_in_text(token, notes_quote)]
+        if notes_missing and slide.get("notes_numeric_check", True) and role not in ("cover", "agenda", "section", "closing", "qa", "references"):
+            errors.append(prefix + " speaker-note numeric tokens are unsupported: " + ", ".join(notes_missing))
         if role not in ("cover", "agenda", "section", "closing", "qa") and not slide.get("title_evidence_ids"):
             warnings.append(prefix + " action title itself has no title_evidence_ids; verify its wording separately")
     timing = plan.get("timing_seconds")
@@ -638,7 +756,7 @@ def overlap_audit(slide: Any, slide_number: int) -> list[dict[str, Any]]:
             ratio = intersection / smaller if smaller else 0
             if ratio > 0.15:
                 findings.append({"slide": slide_number, "shapes": [first.name, second.name],
-                                 "severity": "warning", "issue": "possible_content_overlap",
+                                 "severity": "error" if ratio > 0.80 else "warning", "issue": "possible_content_overlap",
                                  "intersection_over_smaller_shape": round(ratio, 4),
                                  "note": "Inspect the actual render; deliberate label/picture compositions can be legitimate"})
     return findings
@@ -675,6 +793,17 @@ def command_audit(args: argparse.Namespace) -> int:
             "status": "required", "note": "Mechanical checks do not certify scientific correctness, rhetoric or visual sufficiency; the Agent must inspect actual source and renders."},
         "changes": [], "warnings": [],
     }
+    if args.review_record:
+        review = json_load(args.review_record)
+        if not isinstance(review, dict):
+            raise ValueError("Review record must be a JSON object")
+        if review.get("deck_sha256") != report["deck_sha256"]:
+            raise ValueError("Review record deck_sha256 does not match the PPTX being audited")
+        report["review"] = review
+        if isinstance(review.get("scientific_review"), dict):
+            report["scientific_review"] = review["scientific_review"]
+        if isinstance(review.get("visual_review"), dict):
+            report["visual_review"] = review["visual_review"]
     inspection = inspect_presentation(deck)
     report["structural"]["inspection"] = inspection
     if inspection.get("status") != "ok" or inspection.get("package_test") != "ok":
@@ -704,6 +833,14 @@ def command_audit(args: argparse.Namespace) -> int:
                         if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
                             report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
                                 "issue": "explicit_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
+            if getattr(shape, "has_table", False):
+                for row in shape.table.rows:
+                    for cell in row.cells:
+                        for paragraph in cell.text_frame.paragraphs:
+                            for run in paragraph.runs:
+                                if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
+                                    report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
+                                        "issue": "table_cell_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
         if plan and slide_number <= len(plan.get("slides", [])):
             expected_notes = norm(plan["slides"][slide_number - 1].get("notes"))
             if expected_notes:
@@ -727,7 +864,7 @@ def command_audit(args: argparse.Namespace) -> int:
         after = inspection.get("protected_part_sha256", {})
         before = template_report.get("protected_part_sha256", {})
         comparison = {}
-        for label in ("masters", "layouts", "themes"):
+        for label in ("masters", "layouts", "themes", "referenced_assets"):
             before_parts = before.get(label, {})
             after_parts = after.get(label, {})
             missing = sorted(set(before_parts) - set(after_parts))
@@ -741,13 +878,27 @@ def command_audit(args: argparse.Namespace) -> int:
     if not renderer or not Path(renderer).exists():
         report["render"] = {"status": "unavailable", "error": "LibreOffice/soffice not found; PDF and PNG previews were not fabricated"}
     else:
-        profile = Path(tempfile.mkdtemp(prefix="slideflow-lo-profile-"))
-        command = [str(renderer), "--headless", f"-env:UserInstallation={profile.as_uri()}", "--convert-to", "pdf", "--outdir", str(render_dir), str(deck)]
-        conversion = run_command(command, timeout=args.render_timeout)
+        render_deadline = time.monotonic() + args.max_render_seconds
         pdf = render_dir / (deck.stem + ".pdf")
-        report["render"]["conversion"] = conversion
-        if conversion["returncode"] != 0 or not pdf.exists() or pdf.stat().st_size == 0:
-            report["render"].update({"status": "failed", "error": "Real PPTX to PDF conversion failed"})
+        attempts = []
+        for attempt_number in (1, 2):
+            remaining = render_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            profile = Path(tempfile.mkdtemp(prefix="slideflow-lo-profile-"))
+            command = [str(renderer), "--headless", f"-env:UserInstallation={profile.as_uri()}", "--convert-to", "pdf", "--outdir", str(render_dir), str(deck)]
+            conversion = run_command(command, timeout=max(1, min(args.render_timeout, int(remaining))))
+            conversion["attempt"] = attempt_number
+            attempts.append(conversion)
+            shutil.rmtree(profile, ignore_errors=True)
+            if conversion["returncode"] == 0 and pdf.exists() and pdf.stat().st_size > 0:
+                break
+            if pdf.exists():
+                pdf.unlink()
+        report["render"]["conversion_attempts"] = attempts
+        report["render"]["conversion"] = attempts[-1] if attempts else {"returncode": None, "error": "Render time budget exhausted before conversion"}
+        if not attempts or attempts[-1]["returncode"] != 0 or not pdf.exists() or pdf.stat().st_size == 0:
+            report["render"].update({"status": "failed", "error": "Real PPTX to PDF conversion failed after at most one isolated-profile retry"})
         else:
             report["render"].update({"status": "rendered", "pdf": str(pdf), "pdf_sha256": sha256_file(pdf)})
             try:
@@ -762,9 +913,10 @@ def command_audit(args: argparse.Namespace) -> int:
                     pdf_pages = int(match.group(1)) if match else None
             report["render"]["pdf_page_count"] = pdf_pages
             renderer_png = shutil.which("pdftoppm")
-            if renderer_png:
+            if renderer_png and render_deadline > time.monotonic():
                 prefix = render_dir / "slide"
-                png_run = run_command([renderer_png, "-png", "-r", str(args.preview_dpi), str(pdf), str(prefix)], timeout=args.render_timeout)
+                remaining = max(1, min(args.render_timeout, int(render_deadline - time.monotonic())))
+                png_run = run_command([renderer_png, "-png", "-r", str(args.preview_dpi), str(pdf), str(prefix)], timeout=remaining)
                 pngs = sorted(render_dir.glob("slide-*.png"))
                 report["render"]["png_command"] = png_run
                 report["render"]["png_pages"] = [str(path) for path in pngs]
@@ -805,8 +957,10 @@ def command_audit(args: argparse.Namespace) -> int:
                     except ImportError:
                         report["warnings"].append("Pillow unavailable; blank-page and contact-sheet checks skipped")
             else:
-                report["render"]["status"] = "partial"
-                report["warnings"].append("pdftoppm unavailable; PDF exists but no real PNG previews")
+                report["render"]["status"] = "partial" if not renderer_png else "failed"
+                message = "pdftoppm unavailable; PDF exists but no real PNG previews" if not renderer_png else "Render time budget exhausted before PNG generation"
+                report["render"]["error"] = message
+                report["warnings"].append(message)
             if pdf_pages is not None and pdf_pages != len(presentation.slides):
                 report["render"]["status"] = "failed"
                 report["render"]["error"] = f"PDF pages {pdf_pages} != PPTX slides {len(presentation.slides)}"
@@ -828,18 +982,17 @@ def command_audit(args: argparse.Namespace) -> int:
                     for index, slide_plan in enumerate(plan.get("slides", [])):
                         title_expected = norm(slide_plan.get("title"))
                         page_text = norm(exported_pages[index]) if index < len(exported_pages) else ""
-                        if title_expected and title_expected not in page_text:
+                        if title_expected and not exported_text_contains(title_expected, page_text):
                             title_findings.append({"slide": index + 1, "title": title_expected,
                                                    "note": "May indicate clipping, conversion, glyph or text-extraction failure; inspect PNG"})
                     report["render"]["title_text_not_extracted"] = title_findings
                     if title_findings:
                         report["warnings"].append("Some expected title text was not extracted from rendered PDF; visually inspect those pages")
-        shutil.rmtree(profile, ignore_errors=True)
     report["output_freshness"] = {"deck_mtime": deck.stat().st_mtime, "audit_mtime": time.time()}
     output_path = Path(args.out).resolve()
     json_dump(output_path, report)
     if plan:
-        emit_evidence_map(plan, deck, output_path.parent / "evidence_map.json", report)
+        emit_evidence_map(plan, deck, output_path.parent / "evidence_map.json", report, plan_path.parent)
     summary = {"audit": str(output_path), "structural": report["structural"].get("status"),
                "geometry": report["geometry"].get("status"), "render": report["render"].get("status"),
                "warnings": report["warnings"]}
@@ -848,17 +1001,41 @@ def command_audit(args: argparse.Namespace) -> int:
     return 2 if hard_failure else 0
 
 
-def emit_evidence_map(plan: dict[str, Any], deck: Path, destination: Path, audit: dict[str, Any]) -> None:
+def emit_evidence_map(plan: dict[str, Any], deck: Path, destination: Path, audit: dict[str, Any],
+                      plan_dir: Path | None = None) -> None:
     records = []
+    provenance_warnings = []
     for number, slide in enumerate(plan.get("slides", []), 1):
+        visual_assets = []
+        for visual_index, visual in enumerate(slide.get("visuals", [])):
+            asset: dict[str, Any] = {"visual_index": visual_index, "source_slide": visual.get("source_slide", slide.get("source_slide")),
+                                     "source_shape": visual.get("source_shape"), "declared_path": visual.get("path")}
+            if visual.get("path"):
+                image_path = Path(str(visual["path"]))
+                if not image_path.is_absolute() and plan_dir is not None:
+                    image_path = (plan_dir / image_path).resolve()
+                if image_path.exists() and image_path.is_file():
+                    asset.update({"path": str(image_path), "sha256": sha256_file(image_path), "bytes": image_path.stat().st_size})
+                    sidecar_value = visual.get("provenance_sidecar", str(image_path) + ".json")
+                    sidecar = Path(sidecar_value)
+                    if not sidecar.is_absolute() and plan_dir is not None:
+                        sidecar = plan_dir / sidecar
+                    if sidecar.exists():
+                        asset["crop_provenance"] = json_load(sidecar)
+                    else:
+                        provenance_warnings.append(f"slide {number} visual[{visual_index}] has no crop/provenance sidecar; original uncropped image or provenance must be reviewed")
+            visual_assets.append(asset)
+        claims = [{"path": path, "text": item.get("text", item.get("caption", "")),
+                   "evidence_ids": item.get("evidence_ids", []), "data": copy.deepcopy(item)}
+                  for path, item in iter_claim_objects(slide)]
         records.append({
             "slide_number": number, "slide_id": slide.get("slide_id"), "role": slide.get("role"),
             "title": slide.get("title"), "layout_requested": slide.get("layout"),
             "layout_used": next((item.get("layout_name") for item in audit.get("structural", {}).get("inspection", {}).get("slides", [])
                                   if item.get("slide_number") == number), None),
             "title_evidence_ids": slide.get("title_evidence_ids", []),
-            "claims": [{"path": path, "text": item.get("text", item.get("caption", "")),
-                        "evidence_ids": item.get("evidence_ids", [])} for path, item in iter_claim_objects(slide)],
+            "claims": claims, "visual_assets": visual_assets,
+            "source_slide": slide.get("source_slide"), "migration": copy.deepcopy(slide.get("migration", {})),
             "evidence": slide.get("evidence", []), "notes": slide.get("notes", ""),
             "duration_seconds": slide.get("duration_seconds"), "uncertainty": slide.get("uncertainty", []),
             "changes": slide.get("changes", []),
@@ -866,6 +1043,7 @@ def emit_evidence_map(plan: dict[str, Any], deck: Path, destination: Path, audit
     json_dump(destination, {"schema_version": SCHEMA_VERSION, "case_id": plan.get("case_id", ""),
                             "presentation": str(deck), "presentation_sha256": sha256_file(deck),
                             "created_at": utc_now(), "slide_count": len(records), "slides": records,
+                            "visual_provenance_warnings": provenance_warnings,
                             "scientific_review_status": audit.get("scientific_review", {}).get("status", "required")})
 
 
@@ -888,9 +1066,13 @@ def value_for_field(name: str, context: dict[str, Any]) -> Any:
         "changes": "changes", "change_log": "changes", "changelog": "changes", "version_records": "changes",
         "artifacts": "artifact_list", "outputs": "artifact_list", "files": "artifact_list",
         "pptx": "pptx", "presentation": "pptx", "deck": "pptx", "editable_presentation": "pptx",
+        "editable_source": "pptx_path", "export_artifact": "pdf_path",
         "pdf": "pdf", "rendered_pdf": "pdf", "previews": "previews", "preview": "previews",
         "evidence": "evidence_map", "evidence_map": "evidence_map", "page_evidence": "evidence_map",
+        "content_map": "content_map", "claim_source_map": "content_map",
         "checks": "checks", "validation": "checks", "qa": "checks", "render_report": "checks",
+        "compliance_checks": "checks",
+        "exceptions": "exceptions", "blocking_exceptions": "exceptions",
         "slides": "slides", "slide_count": "slide_count", "message": "message", "summary": "message",
     }
     key = aliases.get(normalized)
@@ -936,8 +1118,14 @@ def fill_contract(contract: Any, draft: Any, context: dict[str, Any], path: str 
         required = set(contract.get("required", []))
         for name, subschema in properties.items():
             supplied = result.get(name) if name in result else None
+            known_value = value_for_field(name, context)
+            if name in required and supplied is None and known_value is None:
+                result[name] = None
+                missing.append(path + "." + name + " (required semantics were not supplied)")
+                continue
             value, child_missing = fill_contract(subschema, supplied, context, path + "." + name)
-            result[name] = value
+            if name in result or name in required or value is not None:
+                result[name] = value
             missing.extend(child_missing)
             if name in required and (result.get(name) is None or result.get(name) == ""):
                 missing.append(path + "." + name)
@@ -951,14 +1139,7 @@ def fill_contract(contract: Any, draft: Any, context: dict[str, Any], path: str 
         value = value_for_field(path.rsplit(".", 1)[-1], context)
         if value is not None:
             return coerce_contract_value(value, kind), missing
-        if kind == "string":
-            return "", missing
-        if kind == "integer" or kind == "number":
-            return 0, missing
-        if kind == "boolean":
-            return False, missing
-        if kind == "array":
-            return [], missing
+        # Unknown semantics must not be fabricated as a numeric zero, false or empty evidence list.
         return None, missing
     if isinstance(contract, list):
         if all(isinstance(item, str) for item in contract):
@@ -995,6 +1176,45 @@ def fill_contract(contract: Any, draft: Any, context: dict[str, Any], path: str 
                 result[name] = value
         return result, missing
     return draft, missing
+
+
+def finding_is_resolved(audit: dict[str, Any], kind: str, slide: int) -> bool:
+    for item in audit.get("review", {}).get("resolved_findings", []):
+        if item.get("kind") == kind and int(item.get("slide", -1)) == slide and norm(item.get("reason")):
+            return True
+    return False
+
+
+def complete_review_errors(audit: dict[str, Any], case_id: str) -> list[str]:
+    review = audit.get("review")
+    if not isinstance(review, dict):
+        return ["complete requires an Agent-authored review record bound to this deck; actual output remains partial"]
+    errors = []
+    slide_count = int(audit.get("structural", {}).get("inspection", {}).get("slide_count", 0))
+    expected_status = "reviewed"
+    if review.get("deck_sha256") != audit.get("deck_sha256"):
+        errors.append("review record is not bound to the audited deck SHA-256")
+    if not norm(review.get("reviewer")) or not norm(review.get("reviewed_at")):
+        errors.append("review record requires reviewer and reviewed_at")
+    for section, label in (("scientific_review", "scientific"), ("visual_review", "visual")):
+        if review.get(section, {}).get("status") != expected_status:
+            errors.append(f"{label} review status is not {expected_status}")
+    pages = review.get("pages", [])
+    if not isinstance(pages, list):
+        return errors + ["review pages must be an array"]
+    reviewed_pages = {int(item.get("slide", -1)) for item in pages if isinstance(item, dict) and str(item.get("slide", "")).lstrip("-").isdigit()}
+    if len(pages) != slide_count or reviewed_pages != set(range(1, slide_count + 1)):
+        errors.append("review record must contain every rendered slide exactly")
+    for page in pages:
+        if not isinstance(page, dict) or not str(page.get("slide", "")).lstrip("-").isdigit():
+            errors.append("review page entries require integer slide identifiers")
+            continue
+        slide = int(page.get("slide", -1))
+        if page.get("visual_status") != expected_status or page.get("scientific_status") not in (expected_status, "not_applicable"):
+            errors.append(f"review slide {slide} lacks explicit scientific/visual disposition")
+        if not norm(page.get("note")):
+            errors.append(f"review slide {slide} lacks a source/render-specific note")
+    return errors
 
 
 def command_finalize(args: argparse.Namespace) -> int:
@@ -1046,38 +1266,72 @@ def command_finalize(args: argparse.Namespace) -> int:
                 preview_paths.append(contact_path)
             else:
                 preview_errors.append("Contact sheet missing or hash differs from audit")
-    else:
-        preview_paths = sorted(output_dir.rglob("slide-*.png"))
+    elif args.audit:
+        preview_errors.append("Audit has no hash-bound PNG page list; unrelated directories are not searched for substitutes")
+    expected_page_count = audit.get("structural", {}).get("inspection", {}).get("slide_count")
+    if expected_page_count and len(render.get("png_pages", [])) != expected_page_count:
+        preview_errors.append(f"Rendered PNG page count {len(render.get('png_pages', []))} != PPTX slide count {expected_page_count}")
     previews = [str(path.relative_to(output_dir)) if path.is_relative_to(output_dir) else str(path)
                 for path in preview_paths]
     status = args.status
+    failures = []
+    if not deck or not deck.exists():
+        failures.append("editable PPTX absent")
+    if not pdf or not pdf.exists():
+        failures.append("real rendered PDF absent")
+    if not previews:
+        failures.append("real rendered PNG previews absent")
+    failures.extend(preview_errors)
+    if deck and deck.exists() and audit.get("deck_sha256") and audit.get("deck_sha256") != sha256_file(deck):
+        failures.append("audit deck_sha256 does not match the deck being finalized")
+    if pdf and pdf.exists() and render.get("pdf_sha256") and sha256_file(pdf) != render.get("pdf_sha256"):
+        failures.append("rendered PDF hash differs from audit")
+    if pdf and pdf.exists() and not render.get("pdf_sha256"):
+        failures.append("rendered PDF has no audit hash")
+    if audit.get("structural", {}).get("status") == "failed" or render.get("status") != "rendered":
+        failures.append("structural/render checks are not all in a successfully rendered state")
+    for finding in audit.get("geometry", {}).get("findings", []):
+        if finding.get("severity") == "error" and not finding_is_resolved(audit, finding.get("issue", ""), int(finding.get("slide", -1))):
+            failures.append(f"unresolved geometry error on slide {finding.get('slide')}: {finding.get('issue')}")
+    for slide in render.get("blank_page_candidates", []):
+        if not finding_is_resolved(audit, "blank_page", int(slide)):
+            failures.append(f"blank/near-blank rendered page unresolved: slide {slide}")
+    for item in render.get("title_text_not_extracted", []):
+        slide = int(item.get("slide", -1))
+        if not finding_is_resolved(audit, "title_text_not_extracted", slide):
+            failures.append(f"rendered title extraction unresolved: slide {slide}")
     if status == "complete":
-        failures = []
-        if not deck or not deck.exists():
-            failures.append("editable PPTX absent")
-        if not pdf or not pdf.exists():
-            failures.append("real rendered PDF absent")
-        if not previews:
-            failures.append("real rendered PNG previews absent")
-        failures.extend(preview_errors)
-        if deck and deck.exists() and audit.get("deck_sha256") and audit.get("deck_sha256") != sha256_file(deck):
-            failures.append("audit deck_sha256 does not match the deck being finalized")
-        if audit.get("structural", {}).get("status") == "failed" or audit.get("geometry", {}).get("status") == "failed" or render.get("status") in ("failed", "unavailable", None):
-            failures.append("one or more structural/geometry/render checks did not pass")
-        if failures:
-            status = "partial"
-    else:
-        failures = []
+        failures.extend(complete_review_errors(audit, case_id))
+    if status == "complete" and failures:
+        status = "partial"
+    supplied_uncertainty = draft.get("uncertainty", [])
+    if not isinstance(supplied_uncertainty, list):
+        supplied_uncertainty = [str(supplied_uncertainty)]
+    uncertainty = list(supplied_uncertainty)
+    if status != "complete":
+        uncertainty.extend(item for item in failures if item not in uncertainty)
+        if not any("See result.checks" in item for item in uncertainty):
+            uncertainty.append("See result.checks and change records for unresolved limits.")
+    evidence_content = json_load(evidence_map) if evidence_map.exists() else {}
+    page_records = evidence_content.get("slides", []) if isinstance(evidence_content, dict) else []
+    pptx_record = next((item for item in artifacts if item["media_type"].endswith("presentation")), None)
+    pdf_record = next((item for item in artifacts if item["media_type"] == "application/pdf"), None)
     context = {
         "case_id": case_id, "status": status,
         "message": draft.get("message", "Complete deliverables generated; scientific and visual review must be read in the audit." if status == "complete" else "Partial deliverable; inspect uncertainty, checks and missing artifacts."),
-        "uncertainty": draft.get("uncertainty", [] if status == "complete" else failures + ["See result.checks and change records for unresolved limits."]),
+        "uncertainty": uncertainty,
         "sources": draft.get("sources", []), "changes": draft.get("changes", []),
         "artifact_list": artifacts,
-        "pptx": next((item for item in artifacts if item["media_type"].endswith("presentation")), ""),
-        "pdf": next((item for item in artifacts if item["media_type"] == "application/pdf"), ""),
+        "pptx": pptx_record or "", "pdf": pdf_record or "",
+        "pptx_path": pptx_record.get("path", "") if pptx_record else "",
+        "pdf_path": pdf_record.get("path", "") if pdf_record else "",
         "previews": previews, "evidence_map": artifact_record(output_dir, evidence_map, "application/json") or "",
+        "content_map": page_records,
         "checks": audit, "slides": draft.get("slides", []),
+        "exceptions": draft.get("exceptions", [] if status == "complete" else [
+            {"code": "incomplete_delivery", "status": "open",
+             "message": "; ".join(failures) or "Requested result is not complete.",
+             "action": "Resolve the reported checks and run finalize again."}]),
         "slide_count": audit.get("structural", {}).get("inspection", {}).get("slide_count", 0),
     }
     contract = case.get("output_contract")
@@ -1093,6 +1347,8 @@ def command_finalize(args: argparse.Namespace) -> int:
         result, missing = fill_contract(contract, draft, context)
         if isinstance(result, dict):
             result["case_id"] = case_id
+            # The actual command/artifact state overrides any contradictory draft label.
+            result["status"] = status
     schema_errors: list[str] = []
     if isinstance(contract, dict) and ("$schema" in contract or "properties" in contract):
         try:
@@ -1110,13 +1366,20 @@ def command_finalize(args: argparse.Namespace) -> int:
             if not isinstance(existing, list):
                 existing = [str(existing)]
             result["uncertainty"] = existing + ["Unresolved original output_contract fields: " + ", ".join(missing)]
+    if isinstance(result, dict) and result.get("status") != "complete" and "uncertainty" in result:
+        existing = result.get("uncertainty", [])
+        if not isinstance(existing, list):
+            existing = [str(existing)]
+        result["uncertainty"] = existing + [item for item in context["uncertainty"] if item not in existing]
     result_path = output_dir / "result.json"
     json_dump(result_path, result)
     json_dump(output_dir / "delivery_manifest.json", {"schema_version": SCHEMA_VERSION, "created_at": utc_now(),
               "case_id": case_id, "status": result.get("status", status) if isinstance(result, dict) else status,
               "artifacts": artifacts, "previews": previews, "unresolved_contract_fields": missing,
               "contract_schema_errors": schema_errors, "preview_integrity_errors": preview_errors,
-              "audit_deck_sha256": audit.get("deck_sha256"), "actual_deck_sha256": sha256_file(deck) if deck and deck.exists() else None})
+              "finalization_failures": failures,
+              "audit_deck_sha256": audit.get("deck_sha256"), "actual_deck_sha256": sha256_file(deck) if deck and deck.exists() else None,
+              "audit_pdf_sha256": render.get("pdf_sha256"), "actual_pdf_sha256": sha256_file(pdf) if pdf and pdf.exists() else None})
     print(json.dumps({"result": str(result_path), "status": result.get("status") if isinstance(result, dict) else status,
                       "unresolved_contract_fields": missing, "artifacts": len(artifacts), "previews": len(previews)}, ensure_ascii=False, indent=2))
     return 0 if not missing else 2
@@ -1130,6 +1393,7 @@ def build_parser() -> argparse.ArgumentParser:
     probe.add_argument("--input-dir", default="/input")
     probe.add_argument("--work-dir", default="/app/work")
     probe.add_argument("--output-dir", default="/app/output")
+    probe.add_argument("--max-probe-seconds", type=int, default=120)
     probe.set_defaults(func=command_probe)
     inspect_cmd = sub.add_parser("inspect-pptx", help="Inspect real master/layout/notes/native-object structure")
     inspect_cmd.add_argument("--pptx", required=True)
@@ -1161,10 +1425,12 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--deck", required=True)
     audit.add_argument("--plan")
     audit.add_argument("--template")
+    audit.add_argument("--review-record", help="Agent-authored source/visual review bound to deck_sha256; unresolved findings stay visible")
     audit.add_argument("--render-dir", required=True)
     audit.add_argument("--out", required=True)
     audit.add_argument("--renderer")
     audit.add_argument("--render-timeout", type=int, default=240)
+    audit.add_argument("--max-render-seconds", type=int, default=420, help="Shared cap for conversion retry and PNG generation")
     audit.add_argument("--preview-dpi", type=int, default=120)
     audit.add_argument("--min-font-pt", type=float, default=12.0)
     audit.set_defaults(func=command_audit)

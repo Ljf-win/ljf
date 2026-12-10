@@ -14,9 +14,11 @@ import json
 import math
 import os
 from pathlib import Path
+import posixpath
 import re
 import sys
 from typing import Any
+import zipfile
 from xml.etree import ElementTree as ET
 
 from pptx import Presentation
@@ -26,6 +28,8 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Emu, Pt
+from pptx.opc.package import PartFactory
+from pptx.opc.packuri import PackURI
 
 
 def now() -> str:
@@ -52,12 +56,34 @@ def text(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
-def remove_all_slides(presentation: Any) -> None:
+def remove_all_slides(presentation: Any) -> dict[str, Any]:
     slide_ids = list(presentation.slides._sldIdLst)
+    removed_ids: set[str] = set()
+    removed_relationships: set[str] = set()
     for slide_id in slide_ids:
         relationship_id = slide_id.rId
+        removed_ids.add(str(slide_id.get("id", "")))
+        removed_relationships.add(relationship_id)
         presentation.part.drop_rel(relationship_id)
         presentation.slides._sldIdLst.remove(slide_id)
+    root = presentation.part._element
+    removed_section_members = 0
+    for node in list(root.xpath(".//*[local-name()='sldId' and namespace-uri()='http://purl.oclc.org/ooxml/presentationml/main']")):
+        if node.get("id") in removed_ids:
+            node.getparent().remove(node)
+            removed_section_members += 1
+    removed_custom_shows = 0
+    removed_custom_ids: set[str] = set()
+    relationship_attribute = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    for node in list(root.xpath(".//*[local-name()='custShow']//*[local-name()='sld']")):
+        relationship_id = node.get(relationship_attribute)
+        if relationship_id in removed_relationships:
+            custom_show = node.getparent().getparent()
+            custom_show.getparent().remove(custom_show)
+            removed_custom_ids.add(str(custom_show.get("id", "")))
+            removed_custom_shows += 1
+    return {"removed_slide_count": len(slide_ids), "removed_section_members": removed_section_members,
+            "removed_custom_show_count": removed_custom_shows, "removed_custom_show_ids": sorted(removed_custom_ids)}
 
 
 def placeholder_type(shape: Any) -> str:
@@ -202,7 +228,8 @@ def set_shape_text(shape: Any, entries: list[Any], font_pt: float | None = None)
 def estimate_lines(value: str, width_pt: float, font_pt: float) -> int:
     if not value:
         return 1
-    capacity = max(4.0, width_pt / max(1.0, font_pt * 0.56))
+    # One CJK glyph is approximately one em; do not apply the narrower Latin average to Chinese text.
+    capacity = max(4.0, width_pt / max(1.0, font_pt))
     lines = 0
     for explicit_line in value.splitlines() or [""]:
         visual_length = sum(1.0 if ord(char) > 255 else 0.55 for char in explicit_line)
@@ -211,6 +238,9 @@ def estimate_lines(value: str, width_pt: float, font_pt: float) -> int:
 
 
 def fitted_size(shape: Any, entries: list[Any], requested: float, floor: float) -> tuple[float, bool]:
+    for entry in entries:
+        if not isinstance(entry, str) and entry.get("font_pt") is not None and float(entry["font_pt"]) < floor:
+            raise ValueError(f"Explicit font {float(entry['font_pt']):g}pt is below the {floor:g}pt role floor; reflow instead of shrinking")
     width_pt = int(shape.width) / 12700.0
     height_pt = int(shape.height) / 12700.0
     usable_height = max(10.0, height_pt - 8.0)
@@ -219,8 +249,9 @@ def fitted_size(shape: Any, entries: list[Any], requested: float, floor: float) 
         for entry in entries:
             item = {"text": entry} if isinstance(entry, str) else entry
             level = int(item.get("level", 0))
-            lines = estimate_lines(str(item.get("text", "")), width_pt - level * 15, size)
-            needed += lines * size * 1.20 + size * 0.35
+            entry_size = float(item.get("font_pt", size)) if not isinstance(item, str) else float(size)
+            lines = estimate_lines(str(item.get("text", "")), width_pt - level * 15, entry_size)
+            needed += lines * entry_size * 1.20 + entry_size * 0.35
         if needed <= usable_height:
             return float(size), float(size) < requested
     required = sum(max(1, estimate_lines(str(({"text": item} if isinstance(item, str) else item).get("text", "")),
@@ -231,17 +262,89 @@ def fitted_size(shape: Any, entries: list[Any], requested: float, floor: float) 
 
 
 def add_text_fallback(slide: Any, template_shape: Any | None, entries: list[Any], font_pt: float,
-                      report: dict[str, Any], slide_id: str, purpose: str) -> Any:
+                      report: dict[str, Any], slide_id: str, purpose: str, floor_pt: float = 16) -> Any:
     if template_shape is not None:
         left, top, width, height = template_shape.left, template_shape.top, template_shape.width, template_shape.height
     else:
-        left, top = int(slide.part.package.presentation_part.presentation.slide_width * 0.07), Emu(1200000)
-        width, height = int(slide.part.package.presentation_part.presentation.slide_width * 0.86), Emu(4300000)
+        presentation_size = slide.part.package.presentation_part.presentation.slide_width
+        left = int(presentation_size * 0.07)
+        width = int(presentation_size * 0.86)
+        if purpose == "title":
+            top, height = Emu(320000), Emu(1050000)
+        else:
+            top, height = Emu(1200000), Emu(4300000)
     shape = slide.shapes.add_textbox(left, top, width, height)
-    set_shape_text(shape, entries, font_pt)
+    actual_size, shrunk = fitted_size(shape, entries, font_pt, floor_pt)
+    set_shape_text(shape, entries, actual_size)
+    if shrunk:
+        report.setdefault("warnings", []).append({"slide_id": slide_id, "code": "missing_placeholder_fallback_text_shrunk",
+                                   "purpose": purpose, "requested_pt": font_pt, "actual_pt": actual_size, "floor_pt": floor_pt})
     report["fallbacks"].append({"slide_id": slide_id, "kind": "ordinary_textbox_for_missing_placeholder", "purpose": purpose,
                                 "disclosure": "This is not placeholder inheritance; the selected real layout/master is retained"})
     return shape
+
+
+def geometry_box(left: Any, top: Any, width: Any, height: Any) -> Any:
+    return type("Box", (), {"left": Emu(int(left)), "top": Emu(int(top)),
+                            "width": Emu(int(width)), "height": Emu(int(height))})()
+
+
+def shared_content_regions(slide: Any, slide_spec: dict[str, Any], slide_id: str,
+                           report: dict[str, Any]) -> dict[tuple[str, int], Any]:
+    """Partition only implicit uses of the same body box; explicit geometry/layout wins."""
+    body_shape = find_placeholder(slide, slide_spec.get("body_placeholder", "body"))
+    if body_shape is None:
+        return {}
+    shared: list[tuple[str, int]] = []
+    for kind, collection in (("table", slide_spec.get("tables", [])), ("chart", slide_spec.get("charts", []))):
+        for index, item in enumerate(collection):
+            explicit = all(key in item for key in ("left", "top", "width", "height"))
+            placeholder = find_placeholder(slide, item.get("placeholder", "body"))
+            if not explicit and placeholder is not None and placeholder._element is body_shape._element:
+                shared.append((kind, index))
+    for index, visual in enumerate(slide_spec.get("visuals", [])):
+        if visual.get("source_shape") or all(key in visual for key in ("left", "top", "width", "height")):
+            continue
+        picture_placeholder = find_placeholder(slide, visual.get("placeholder", "picture"), int(visual.get("occurrence", 0)))
+        geometry_shape = find_placeholder(slide, visual.get("geometry_from", "body"))
+        if picture_placeholder is None and geometry_shape is not None and geometry_shape._element is body_shape._element:
+            shared.append(("visual", index))
+    if not shared:
+        return {}
+    for selector in slide_spec.get("placeholder_text", {}):
+        selected = find_placeholder(slide, selector)
+        if selected is not None and selected._element is body_shape._element and slide_spec.get("bullets"):
+            raise ValueError(f"Slide {slide_id} mixes separate body text entries with bullets; consolidate them before shared-region partitioning")
+    full_left, full_top, full_width, full_height = (int(body_shape.left), int(body_shape.top), int(body_shape.width), int(body_shape.height))
+    gap = 110000
+    has_text = bool(slide_spec.get("bullets"))
+    text_height = int(full_height * 0.38) if has_text else 0
+    if has_text:
+        # Materialize the complete inherited rectangle first; setting only height can leave width=0 on python-pptx placeholders.
+        body_shape.left, body_shape.top = Emu(full_left), Emu(full_top)
+        body_shape.width, body_shape.height = Emu(full_width), Emu(full_height)
+        body_shape.height = Emu(text_height)
+    object_top = full_top + text_height + (gap if has_text else 0)
+    object_height = full_height - text_height - (gap if has_text else 0)
+    if object_height < body_shape.width * 0.06:
+        raise ValueError(f"Slide {slide_id} has insufficient body-region height for text plus native/visual objects")
+    count = len(shared)
+    columns = 1 if count == 1 else 2 if count <= 4 else math.ceil(math.sqrt(count))
+    rows = math.ceil(count / columns)
+    cell_width = (full_width - gap * (columns - 1)) / columns
+    cell_height = (object_height - gap * (rows - 1)) / rows
+    regions: dict[tuple[str, int], Any] = {}
+    region_record = []
+    for position, key in enumerate(shared):
+        row, column = divmod(position, columns)
+        box = geometry_box(full_left + column * (cell_width + gap), object_top + row * (cell_height + gap),
+                           cell_width, cell_height)
+        regions[key] = box
+        region_record.append({"kind": key[0], "index": key[1], "left": int(box.left), "top": int(box.top),
+                              "width": int(box.width), "height": int(box.height)})
+    report.setdefault("shared_region_partitions", []).append({"slide_id": slide_id, "body_text_height": text_height,
+                  "object_count": count, "grid": [rows, columns], "regions": region_record})
+    return regions
 
 
 def citation_text(slide_spec: dict[str, Any]) -> str:
@@ -312,13 +415,33 @@ def add_native_table(slide: Any, table_spec: dict[str, Any], box: Any, font_pt: 
     for row_index, row in enumerate(rows, 1):
         for column, value in enumerate(row):
             table.cell(row_index, column).text = str(value)
+    row_height_pt = int(box.height) / 12700.0 / max(1, len(table.rows))
+    usable_width_pt = max(12.0, int(box.width) / 12700.0 / max(1, len(columns)) - 9.0)
+    actual_font = None
+    for candidate in range(int(font_pt), 8, -1):
+        fits = True
+        for row_index, row in enumerate(table.rows):
+            for cell in row.cells:
+                lines = estimate_lines(cell.text, usable_width_pt, candidate)
+                if lines * candidate * 1.20 + 6.0 > row_height_pt:
+                    fits = False
+                    break
+            if not fits:
+                break
+        if fits:
+            actual_font = float(candidate)
+            break
+    if actual_font is None:
+        raise ValueError(f"Native table cannot fit at the 9pt floor in the declared {row_height_pt:.1f}pt row height; reflow or enlarge")
     for row_index, row in enumerate(table.rows):
         for cell in row.cells:
             cell.margin_left = cell.margin_right = Emu(50000)
             cell.margin_top = cell.margin_bottom = Emu(35000)
+            cell.text_frame.word_wrap = True
+            cell.text_frame.auto_size = MSO_AUTO_SIZE.NONE
             for paragraph in cell.text_frame.paragraphs:
                 for run in paragraph.runs:
-                    run.font.size = Pt(font_pt)
+                    run.font.size = Pt(actual_font)
                     if row_index == 0:
                         run.font.bold = True
     return graphic_frame
@@ -339,13 +462,13 @@ def add_native_chart(slide: Any, chart_spec: dict[str, Any], box: Any) -> Any:
     kinds = {
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
         "line": XL_CHART_TYPE.LINE_MARKERS, "area": XL_CHART_TYPE.AREA,
-        "scatter": XL_CHART_TYPE.XY_SCATTER, "pie": XL_CHART_TYPE.PIE,
+        "pie": XL_CHART_TYPE.PIE,
     }
     if kind_name not in kinds:
         raise ValueError(f"Unsupported native chart kind: {kind_name}; use an original sourced image instead of an invented chart type")
     chart_type = kinds[kind_name]
-    if kind_name == "scatter":
-        raise ValueError("XY scatter requires an explicit XyChartData extension; do not misuse categories as numeric x values")
+    # Scatter plans are deliberately not in the schema: use numeric XyChartData only through a reviewed extension
+    # or preserve the actual source figure instead of treating categories as numeric x values.
     graphic_frame = slide.shapes.add_chart(chart_type, box.left, box.top, box.width, box.height, data)
     chart = graphic_frame.chart
     chart.has_title = bool(chart_spec.get("chart_title"))
@@ -417,8 +540,83 @@ def should_migrate(shape: Any, migration: dict[str, Any]) -> tuple[bool, str]:
     return False, "old-template decoration or empty text object not migrated"
 
 
+class CrossPackagePartCloner:
+    """Clone related OPC parts into unique target partnames and remap each part's relationship IDs."""
+    REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+    def __init__(self, target_package: Any):
+        self.target_package = target_package
+        self.memo: dict[Any, Any] = {}
+        self.renames: dict[str, str] = {}
+        self.used = {str(part.partname).casefold() for part in target_package.iter_parts()}
+
+    def unique_partname(self, source_part: Any) -> Any:
+        self.used.update(str(part.partname).casefold() for part in self.target_package.iter_parts())
+        original = str(source_part.partname)
+        if original.casefold() not in self.used:
+            candidate = original
+        else:
+            stem, extension = posixpath.splitext(original)
+            match = re.fullmatch(r"(.*?)(\d+)", stem)
+            prefix = match.group(1) if match else stem + "_imported"
+            number = 1
+            while True:
+                candidate = f"{prefix}{number}{extension}"
+                if candidate.casefold() not in self.used:
+                    break
+                number += 1
+        self.used.add(candidate.casefold())
+        if candidate != original:
+            self.renames[original] = candidate
+        return PackURI(candidate)
+
+    def clone(self, source_part: Any) -> Any:
+        if source_part in self.memo:
+            return self.memo[source_part]
+        new_part = PartFactory(self.unique_partname(source_part), source_part.content_type,
+                               self.target_package, source_part.blob)
+        self.memo[source_part] = new_part
+        relationship_map: dict[str, str] = {}
+        for rel in source_part.rels.values():
+            if rel.is_external:
+                new_id = new_part.relate_to(rel.target_ref, rel.reltype, is_external=True)
+            else:
+                new_id = new_part.relate_to(self.clone(rel.target_part), rel.reltype)
+            relationship_map[rel.rId] = new_id
+        element = getattr(new_part, "_element", None)
+        if element is not None:
+            for node in element.iter():
+                for attr_name, old_id in list(node.attrib.items()):
+                    if attr_name.startswith(self.REL_NS) and old_id in relationship_map:
+                        node.set(attr_name, relationship_map[old_id])
+        return new_part
+
+    def assert_unique(self) -> None:
+        seen: set[str] = set()
+        duplicates: set[str] = set()
+        for part in self.target_package.iter_parts():
+            key = str(part.partname).casefold()
+            if key in seen:
+                duplicates.add(str(part.partname))
+            seen.add(key)
+        if duplicates:
+            raise ValueError("Cross-package migration produced duplicate OPC partnames: " + ", ".join(sorted(duplicates)))
+
+
+def assert_unique_zip_members(path: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        bad_member = archive.testzip()
+    if duplicates:
+        raise ValueError("Saved PPTX has duplicate ZIP member names: " + ", ".join(duplicates))
+    if bad_member:
+        raise ValueError("Saved PPTX failed ZIP CRC validation at " + bad_member)
+
+
 def migrate_native_shapes(source_slide: Any, target_slide: Any, source_size: tuple[int, int],
-                          target_size: tuple[int, int], migration: dict[str, Any]) -> dict[str, Any]:
+                          target_size: tuple[int, int], migration: dict[str, Any],
+                          part_cloner: CrossPackagePartCloner) -> dict[str, Any]:
     ledger = []
     source_width, source_height = source_size
     target_width, target_height = target_size
@@ -448,8 +646,8 @@ def migrate_native_shapes(source_slide: Any, target_slide: Any, source_size: tup
                     if relationship.is_external:
                         new_id = target_slide.part.relate_to(relationship.target_ref, relationship.reltype, is_external=True)
                     else:
-                        # The OPC save graph follows this related part, including chart workbooks and diagram parts.
-                        new_id = target_slide.part.relate_to(relationship.target_part, relationship.reltype)
+                        # Fresh target-owned parts avoid media/chart/workbook partname collisions and preserve descendants.
+                        new_id = target_slide.part.relate_to(part_cloner.clone(relationship.target_part), relationship.reltype)
                     relationship_map[old_id] = new_id
                     node.set(attribute_name, new_id)
                 except Exception as exc:
@@ -544,6 +742,33 @@ def verify_saved_migrations(plan: dict[str, Any], source_presentation: Any, reop
         raise ValueError("Native migration verification failed: " + "; ".join(failures))
 
 
+def verify_requested_visual(visual: dict[str, Any], source_slide: Any | None,
+                            migration_report: dict[str, Any] | None, target_slide: Any,
+                            slide_id: str, source_slide_number: int | None) -> dict[str, Any]:
+    if source_slide is None or migration_report is None:
+        raise ValueError(f"Slide {slide_id}: source_shape requires adapt_start_deck and its native migration ledger")
+    reference = visual.get("source_shape")
+    source_shape = next((shape for shape in source_slide.shapes
+                         if str(shape.shape_id) == str(reference) or shape.name == str(reference)), None)
+    if source_shape is None:
+        raise ValueError(f"Slide {slide_id}: requested source_shape {reference!r} does not exist on source_slide")
+    ledger = next((item for item in migration_report.get("objects", [])
+                   if int(item["source_shape_id"]) == int(source_shape.shape_id)), None)
+    if not ledger or not ledger.get("migrated"):
+        reason = ledger.get("disposition", "absent from migration ledger") if ledger else "absent from migration ledger"
+        raise ValueError(f"Slide {slide_id}: requested source_shape {source_shape.name} is not migrated: {reason}")
+    expected = native_shape_signature(source_shape)
+    if expected is None:
+        raise ValueError(f"Slide {slide_id}: source_shape {source_shape.name} has no verifiable native picture/chart/table signature")
+    candidates = [shape for shape in target_slide.shapes if shape.name == source_shape.name]
+    matched = next((shape for shape in candidates if native_shape_signature(shape) == expected), None)
+    if matched is None:
+        raise ValueError(f"Slide {slide_id}: requested source_shape {source_shape.name} was not found with an identical native signature")
+    return {"source_slide": source_slide_number,
+            "source_shape_id": int(source_shape.shape_id), "source_shape_name": source_shape.name,
+            "target_shape_name": matched.name, "native_kind": expected["kind"], "status": "verified_before_save"}
+
+
 def build(args: argparse.Namespace) -> int:
     plan_path = Path(args.plan).resolve()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -572,7 +797,8 @@ def build(args: argparse.Namespace) -> int:
         "slide_size_emu": template_size, "fallbacks": [], "layout_choices": [], "slides": [],
         "notes": ["Scientific claims are authored and source-checked separately; build success does not certify science or visual quality."],
     }
-    remove_all_slides(presentation)
+    report["presentation_reference_cleanup"] = remove_all_slides(presentation)
+    part_cloner = CrossPackagePartCloner(presentation.part.package) if mode == "adapt_start_deck" else None
     for slide_index, slide_spec in enumerate(plan.get("slides", []), 1):
         slide_id = slide_spec.get("slide_id", f"S{slide_index:02d}")
         layout = select_layout(presentation, slide_spec, report)
@@ -590,7 +816,7 @@ def build(args: argparse.Namespace) -> int:
         title_shape = find_placeholder(slide, "title")
         if title_shape is None:
             title_shape = add_text_fallback(slide, None, [slide_spec.get("title", "")], title_requested,
-                                            report, slide_id, "title")
+                                            report, slide_id, "title", floor_pt=title_floor)
         else:
             entries = [{"text": slide_spec.get("title", ""), "bold": style.get("title_bold")}]
             actual_title_size, shrunk = fitted_size(title_shape, entries, title_requested, title_floor)
@@ -607,12 +833,14 @@ def build(args: argparse.Namespace) -> int:
                 report["fallbacks"].append({"slide_id": slide_id, "kind": "subtitle_placeholder_missing", "action": "subtitle disclosed as omitted"})
             else:
                 set_shape_text(subtitle_shape, [str(subtitle)], float(style.get("subtitle_pt", 16)))
+        shared_regions = shared_content_regions(slide, slide_spec, slide_id, report)
         body_entries = list(slide_spec.get("bullets", []))
         if body_entries:
             body_shape = find_placeholder(slide, slide_spec.get("body_placeholder", "body"))
             if body_shape is None:
-                fallback_model = next((shape for shape in layout.shapes if getattr(shape, "has_text_frame", False) and not is_type(shape, "TITLE", "SUBTITLE", "FOOTER")), None)
-                body_shape = add_text_fallback(slide, fallback_model, body_entries, body_requested, report, slide_id, "body")
+                fallback_model = next((shape for shape in layout.shapes if getattr(shape, "has_text_frame", False)
+                                       and (not shape.is_placeholder or is_type(shape, "BODY", "OBJECT"))), None)
+                body_shape = add_text_fallback(slide, fallback_model, body_entries, body_requested, report, slide_id, "body", floor_pt=body_floor)
             else:
                 actual_body_size, shrunk = fitted_size(body_shape, body_entries, body_requested, body_floor)
                 if shrunk:
@@ -624,7 +852,7 @@ def build(args: argparse.Namespace) -> int:
             shape = find_placeholder(slide, selector)
             if shape is None:
                 if slide_spec.get("allow_textbox_fallback", True):
-                    shape = add_text_fallback(slide, None, entries, body_requested, report, slide_id, f"placeholder_text:{selector}")
+                    shape = add_text_fallback(slide, None, entries, body_requested, report, slide_id, f"placeholder_text:{selector}", floor_pt=body_floor)
                 else:
                     raise ValueError(f"Required placeholder {selector} absent on slide {slide_id}")
             else:
@@ -633,6 +861,8 @@ def build(args: argparse.Namespace) -> int:
             slide_report["objects"].append({"purpose": f"placeholder_text:{selector}", "shape": shape.name,
                                             "placeholder": bool(shape.is_placeholder)})
         source_slide = None
+        source_index = None
+        migration_report = None
         original_notes = ""
         if mode == "adapt_start_deck":
             source_index = int(slide_spec.get("source_slide", slide_index))
@@ -641,32 +871,30 @@ def build(args: argparse.Namespace) -> int:
             source_slide = source_presentation.slides[source_index - 1]
             original_notes = source_notes(source_slide)
             migration = slide_spec.get("migration", {})
-            migration_report = migrate_native_shapes(source_slide, slide, source_size, template_size, migration)
+            migration_report = migrate_native_shapes(source_slide, slide, source_size, template_size, migration, part_cloner)
             slide_report["migration"] = migration_report
         for visual_index, visual in enumerate(slide_spec.get("visuals", [])):
-            if visual.get("source_shape"):
-                slide_report["objects"].append({"purpose": f"visual[{visual_index}]", "source_shape": visual["source_shape"],
-                                                "status": "expected in native migration ledger"})
+            if visual.get("source_shape") is not None:
+                verification = verify_requested_visual(visual, source_slide, migration_report, slide, slide_id, source_index)
+                slide_report["objects"].append({"purpose": f"visual[{visual_index}]", **verification})
                 continue
             image_path = Path(visual.get("path", ""))
             if not image_path.is_absolute():
                 image_path = (plan_path.parent / image_path).resolve()
             if not image_path.exists():
                 raise ValueError(f"Visual source file missing on {slide_id}: {image_path}")
-            placeholder = find_placeholder(slide, visual.get("placeholder", "picture"), int(visual.get("occurrence", 0)))
-            if placeholder is not None and not is_type(placeholder, "PICTURE"):
-                box = placeholder
-            elif placeholder is not None:
-                box = placeholder
+            placeholder = None
+            if all(key in visual for key in ("left", "top", "width", "height")):
+                box = geometry_box(visual["left"], visual["top"], visual["width"], visual["height"])
+                report["fallbacks"].append({"slide_id": slide_id, "kind": "ordinary_picture_with_explicit_geometry",
+                                            "disclosure": "Picture coordinates are explicit and aspect-locked; the source figure is not rasterized into an image of the whole slide"})
             else:
-                box = find_placeholder(slide, visual.get("geometry_from", "body"))
+                placeholder = find_placeholder(slide, visual.get("placeholder", "picture"), int(visual.get("occurrence", 0)))
+                box = shared_regions.get(("visual", visual_index))
+                if box is None:
+                    box = placeholder if placeholder is not None else find_placeholder(slide, visual.get("geometry_from", "body"))
             if box is None:
-                if not all(key in visual for key in ("left", "top", "width", "height")):
-                    raise ValueError(f"No picture placeholder or explicit geometry for visual on {slide_id}")
-                box = type("Box", (), {"left": Emu(int(visual["left"])), "top": Emu(int(visual["top"])),
-                                       "width": Emu(int(visual["width"])), "height": Emu(int(visual["height"]))})()
-                report["fallbacks"].append({"slide_id": slide_id, "kind": "ordinary_picture_for_missing_picture_placeholder",
-                                            "disclosure": "Picture geometry is explicit and aspect-locked; it is not a filled picture placeholder"})
+                raise ValueError(f"No picture placeholder, shared region or explicit geometry for visual on {slide_id}")
             picture, geometry_record = insert_picture_contain(slide, placeholder, image_path, box, visual.get("fit", "contain"))
             slide_report["objects"].append({"purpose": f"visual[{visual_index}]", "shape": picture.name,
                                             "source": str(image_path), "source_sha256": sha256(image_path), **geometry_record})
@@ -680,12 +908,12 @@ def build(args: argparse.Namespace) -> int:
         for kind, collection, creator in (("table", slide_spec.get("tables", []), "table"), ("chart", slide_spec.get("charts", []), "chart")):
             for object_index, object_spec in enumerate(collection):
                 placeholder = find_placeholder(slide, object_spec.get("placeholder", "body"))
-                box = placeholder
+                if all(key in object_spec for key in ("left", "top", "width", "height")):
+                    box = geometry_box(object_spec["left"], object_spec["top"], object_spec["width"], object_spec["height"])
+                else:
+                    box = shared_regions.get((kind, object_index)) or placeholder
                 if box is None:
-                    if not all(key in object_spec for key in ("left", "top", "width", "height")):
-                        raise ValueError(f"No geometry for native {kind} on {slide_id}")
-                    box = type("Box", (), {"left": Emu(int(object_spec["left"])), "top": Emu(int(object_spec["top"])),
-                                           "width": Emu(int(object_spec["width"])), "height": Emu(int(object_spec["height"]))})()
+                    raise ValueError(f"No declared placeholder, shared region or explicit geometry for native {kind} on {slide_id}")
                 if creator == "table":
                     shape = add_native_table(slide, object_spec, box, float(style.get("table_pt", 14)))
                 else:
@@ -712,10 +940,14 @@ def build(args: argparse.Namespace) -> int:
         report["slides"].append(slide_report)
     if not presentation.slides:
         raise ValueError("Plan produced zero slides")
+    if part_cloner is not None:
+        part_cloner.assert_unique()
+        report["cross_package_renamed_parts"] = dict(part_cloner.renames)
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.stem + f".building-{os.getpid()}" + output.suffix)
     presentation.save(str(temporary))
+    assert_unique_zip_members(temporary)
     # A round-trip is required before replacing the last valid deliverable.
     reopened = Presentation(str(temporary))
     if len(reopened.slides) != len(plan.get("slides", [])):

@@ -16,7 +16,7 @@
 
 ## 2. 900 秒内的增量交付
 
-1. **0–60 秒：冻结约束并盘点**。运行 `probe`、`inspect-pptx`；读取 case/task/output_contract，识别生成或适配模式、模板和起始 deck。尽早写 honest partial `result.json`。
+1. **0–60 秒：冻结约束并盘点**。先运行 `finalize --status partial`，再运行带 `--max-probe-seconds` 总预算的 `probe` 与 `inspect-pptx`；读取 case/task/output_contract，识别生成或适配模式、模板和起始 deck。probe 对多个 PDF 使用剩余预算，文件文本按修改时间/大小缓存，不让慢源重复消耗整段提取时间。
 2. **60–240 秒：证据提取**。全文文本提取，渲染必要源页，核对主要图表标题、方法与限制。保存真实图 crop 与 sidecar。
 3. **180–360 秒：整册计划**。一次写全 plan.json，先保主线和证据完整，再润色。validate 失败只修改具体失配项。
 4. **300–600 秒：编译与首个真实渲染**。保存可编辑 PPTX、PDF/PNG、build/QA 和 evidence_map，先获得完整可用的 checkpoint。
@@ -28,15 +28,15 @@
 
 完整命令见 `examples/INVOCATION.md`。关键参数：
 
-- `probe --input-dir --work-dir --output-dir`：只枚举实际输入、依赖、字体、PPTX 结构和 PDF 文本，不写论文结论。
+- `probe --input-dir --work-dir --output-dir [--max-probe-seconds 120]`：只枚举实际输入、依赖、字体、PPTX 结构和 PDF 文本，不写论文结论；运行前已写 partial。
 - `render-pdf --pdf --pages 1,3-5 --dpi 150 --out-dir DIR`：一页起始编号，生成真实源页 PNG。
 - `crop-pdf --pdf --page N --bbox x0,y0,x1,y1 --units normalized|points --dpi 220 --output FIG.png`：输出 crop 和来源 sidecar；裁切本身不代表图号已验证。
 - `validate-plan --plan --inventory --input-dir [--slide-count N] [--strict-editorial]`：返回码 0 表示无死错误，2 表示契约、证据或数值检查失败；warnings 仍需人工裁决。
 - `deck_compiler.py --plan --template [--start-deck] --mode ... --output --report`：atomic save + reopen；文本在字号下限仍放不下则非零退出，避免不可读硬塞。
-- `audit --deck --plan --template --render-dir --out [--renderer PATH] [--min-font-pt N]`：对最终 PPTX 做结构/几何检查、真实 PDF/PNG 输出和 evidence_map。
-- `finalize --case --output-dir --deck --audit [--draft result-draft.json] --status complete|partial|failed`：保留原始 `output_contract` 字段与 `case_id`，无法映射的必需字段标为 unresolved 并降为 partial，不编造语义。
+- `audit --deck --plan --template --render-dir --out [--renderer PATH] [--min-font-pt N] [--max-render-seconds 420] [--review-record FILE]`：对最终 PPTX 做结构/几何检查、真实 PDF/PNG 输出和包含完整表/图数据的 evidence_map。转换与 PNG 共用总时限；转换失败仅在新 profile 重试一次。review record 必须与 deck SHA-256 一致。
+- `finalize --case --output-dir --deck --audit [--draft result-draft.json] --status complete|partial|failed`：保留原始 `output_contract` 字段与 `case_id`，无法映射的必需字段标为 unresolved 并降为 partial，不编造语义。complete 还要求逐页科学/视觉 review record，以及相同 deck 的 PDF/PNG 数量和哈希一致；不从旧目录搜索替代预览。
 
-优先把结果草稿写成案例契约要求的精确字段和类型。`finalize` 只补常见字段（artifacts、PPTX、PDF、previews、evidence、sources、checks、changes、uncertainty 等），复杂嵌套契约必须由 Agent 按实际 schema 填写。所有产物路径优先相对 `/app/output`，保留 SHA-256 和媒体类型。
+优先把结果草稿写成案例契约要求的精确字段和类型。`finalize` 只补常见字段（artifacts、PPTX、PDF、previews、evidence、sources、checks、changes、uncertainty 等），复杂嵌套契约必须由 Agent 按实际 schema 填写。公开七字段契约 `case_id/status/editable_source/export_artifact/content_map/compliance_checks/exceptions` 有专用默认映射：产物字段使用实际 PPTX/PDF 相对路径，`content_map` 来自真实 `evidence_map.json` 的页面记录，`compliance_checks` 来自 QA，完整且无阻塞异常时 `exceptions=[]`。其他真实草稿字段优先，`case_id` 和实际 `status` 始终由最终化检查决定，禁止以草稿中的 complete 或空 uncertainty 掩盖失败。所有产物路径优先相对 `/app/output`，保留 SHA-256 和媒体类型；未知必填 number/boolean/array 保持 unresolved，不补 `0/false/[]`。
 
 ## 4. 异常分类与恢复
 
@@ -47,10 +47,11 @@
 - **文本溢出**：按内容压缩、reflow、layout 替代、有限字号阶梯处理；仍失败则保留 checkpoint，报告页号与字数，不截断。
 - **字体缺失**：使用已安装且版式相容的回退并记录；重点检查中英文、符号、上下标和公式。不可读时 partial。
 - **图片源失效**：不生成替代科研图；保留图号/来源占位和缺失说明，或按任务允许略去该图并修改页面主张。
-- **迁移图表/媒体失败**：保留上一可用 deck，检查具体 rId、partname 和 source_shape；不能把不可编辑截图称为原生图表迁移成功。
+- **迁移图表/媒体失败**：保留上一可用 deck，检查具体 rId、partname 和 source_shape；跨包关系图必须克隆到唯一 partname，并验证无重复 ZIP 条目及 template-reachable 资源哈希。source_shape 不存在、被排除或原生签名不符均为错误；不能把不可编辑截图称为原生图表迁移成功。
+- **科学/视觉复核缺失**：只有逐页绑定 deck 哈希的 review record 才能请求 complete；缺记录、少页、沿用旧 hash 或只有技术检查时保留 partial。已查看且确认的误报可在 `resolved_findings` 写具体 kind/slide/reason，不得用空白总声明遮蔽实际遮挡。
 - **LibreOffice 失败**：读取真实 stderr，使用独立用户 profile 重试一次；仍失败则保留 PPTX，PDF/PNG 状态 failed，不伪造。
 - **result 契约不合法**：runtime 二进制成果仍保留；修复 draft 的字段类型并再次 finalize。未解析字段、科学未核验与运行失败分开写。
-- **重复运行**：输入、计划和工具版本应被记录；新报告必须对应最终 deck 哈希。若新检查更差，恢复 `/app/work/checkpoints` 中上一可用版本并说明回退。
+- **重复运行**：输入、计划和工具版本应被记录；新报告必须对应最终 deck/PDF/PNG 哈希且逐页数一致。若新检查更差，恢复 `/app/work/checkpoints` 中上一可用版本并说明回退；重新 finalize 前的 partial 也保留具体失败原因。
 
 ## 5. 自查边界
 

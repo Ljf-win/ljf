@@ -6,8 +6,10 @@ import argparse
 import copy
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
+import posixpath
 from pathlib import Path
 import platform
 import shutil
@@ -15,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 from typing import Any
+import zipfile
+from lxml import etree
 
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -24,6 +28,9 @@ from pptx.util import Inches
 SCRIPT_DIR = Path(__file__).resolve().parent
 SLIDEFLOW = SCRIPT_DIR / "slideflow.py"
 COMPILER = SCRIPT_DIR / "deck_compiler.py"
+sys.path.insert(0, str(SCRIPT_DIR))
+import deck_compiler as compiler_module
+import slideflow as flow_module
 
 
 def dump(path: Path, value: Any) -> None:
@@ -42,7 +49,21 @@ def execute(name: str, command: list[str], checks: list[dict[str, Any]], expecte
                    "stdout_tail": completed.stdout[-3000:], "stderr_tail": completed.stderr[-3000:],
                    "passed": completed.returncode == expected})
     if completed.returncode != expected:
-        raise AssertionError(f"{name}: expected rc={expected}, got {completed.returncode}\nSTDOUT:{completed.stdout}\nSTDERR:{completed.stderr}")
+        diagnostic = ""
+        if "--out" in command:
+            report_path = Path(command[command.index("--out") + 1])
+            if report_path.exists() and report_path.suffix == ".json":
+                try:
+                    report_value = load(report_path)
+                    diagnostic = "\nGEOMETRY:" + json.dumps(report_value.get("geometry", {}), ensure_ascii=False)[-2500:]
+                    diagnostic += "\nTITLE_EXPORT:" + json.dumps(report_value.get("render", {}).get("title_text_not_extracted"), ensure_ascii=False)
+                    export_file = Path(report_value.get("render", {}).get("pdf", "")).parent / "exported.txt"
+                    export_file = Path(report_value.get("render", {}).get("pdf", "")).parent / "exported.txt"
+                    if export_file.exists():
+                        diagnostic += "\nEXPORTED_TEXT:" + export_file.read_text(encoding="utf-8", errors="replace")[-1800:]
+                except Exception:
+                    pass
+        raise AssertionError(f"{name}: expected rc={expected}, got {completed.returncode}\nSTDOUT:{completed.stdout}\nSTDERR:{completed.stderr}{diagnostic}")
     return completed
 
 
@@ -132,6 +153,8 @@ def make_plan(case_id: str, figure: Path) -> dict[str, Any]:
 
 def make_start_deck(path: Path) -> None:
     source = Presentation()
+    source.slide_width = Inches(13.333333)
+    source.slide_height = Inches(7.5)
     slide = source.slides.add_slide(source.slide_layouts[6])
     table_shape = slide.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(4), Inches(2))
     table_shape.table.cell(0, 0).text = "Condition"
@@ -144,6 +167,317 @@ def make_start_deck(path: Path) -> None:
     slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(6), Inches(2), Inches(5), Inches(3), chart_data)
     slide.notes_slide.notes_text_frame.text = "Original synthetic source notes retained during adaptation."
     source.save(path)
+
+
+def relocate_root(value: Any, old_root: Path, new_root: Path) -> Any:
+    if isinstance(value, str):
+        return value.replace(str(old_root), str(new_root))
+    if isinstance(value, list):
+        return [relocate_root(item, old_root, new_root) for item in value]
+    if isinstance(value, dict):
+        return {key: relocate_root(item, old_root, new_root) for key, item in value.items()}
+    return value
+
+
+def png_bytes(color: tuple[int, int, int]) -> bytes:
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new("RGB", (160, 100), color).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def collision_template(path: Path) -> None:
+    """Different layout and source resources intentionally receive the same default OPC names."""
+    prs = Presentation()
+    prs.slide_width = Inches(13.333333)
+    prs.slide_height = Inches(7.5)
+    layout = prs.slide_layouts[6]
+    slide = prs.slides.add_slide(layout)
+    slide.shapes.add_picture(io.BytesIO(png_bytes((255, 0, 0))), Inches(0.1), Inches(0.1), Inches(0.5), Inches(0.5))
+    data = CategoryChartData()
+    data.categories = ["TARGET"]
+    data.add_series("TARGET-series", (7,))
+    slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(11), Inches(5.2), Inches(2), Inches(2), data)
+    relationship_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    for shape in list(slide.shapes):
+        element = copy.deepcopy(shape.element)
+        for node in element.iter():
+            for attribute, old_id in list(node.attrib.items()):
+                if attribute.startswith(relationship_ns):
+                    rel = slide.part.rels[old_id]
+                    node.set(attribute, layout.part.relate_to(rel.target_part, rel.reltype))
+        layout.shapes._spTree.insert_element_before(element, "p:extLst")
+    prs.save(path)
+
+
+def check_reference_cleanup() -> dict[str, int]:
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    slide_id = str(prs.slides._sldIdLst[0].get("id"))
+    relationship_id = prs.slides._sldIdLst[0].rId
+    presentation_ns = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    section_ns = "http://purl.oclc.org/ooxml/presentationml/main"
+    relationship_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    root = prs.part._element
+    custom_list = etree.SubElement(root, f"{{{presentation_ns}}}custShowLst")
+    custom_show = etree.SubElement(custom_list, f"{{{presentation_ns}}}custShow", id="99", name="Synthetic custom show")
+    slide_list = etree.SubElement(custom_show, f"{{{presentation_ns}}}sldLst")
+    etree.SubElement(slide_list, f"{{{presentation_ns}}}sld", {f"{{{relationship_ns}}}id": relationship_id})
+    extension_list = etree.SubElement(root, f"{{{presentation_ns}}}extLst")
+    extension = etree.SubElement(extension_list, f"{{{presentation_ns}}}ext", uri="{STANDARD_TEST_SECTION_URI}")
+    section_list = etree.SubElement(extension, f"{{{section_ns}}}sectionLst")
+    section = etree.SubElement(section_list, f"{{{section_ns}}}section", id="{TEST-SECTION-GUID}", name="Synthetic section")
+    section_slides = etree.SubElement(section, f"{{{section_ns}}}sldIdLst")
+    etree.SubElement(section_slides, f"{{{section_ns}}}sldId", id=slide_id)
+    cleanup = compiler_module.remove_all_slides(prs)
+    stale_section = root.xpath(".//*[local-name()='sldId' and namespace-uri()='http://purl.oclc.org/ooxml/presentationml/main']")
+    stale_custom = root.xpath(".//*[local-name()='custShow']")
+    assert cleanup["removed_custom_show_count"] == 1 and cleanup["removed_section_members"] == 1
+    assert not stale_section and not stale_custom
+    return {"custom_show": cleanup["removed_custom_show_count"], "section_member": cleanup["removed_section_members"]}
+
+
+def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path, output: Path,
+                        template: Path, case_id: str, skip_render: bool,
+                        checks: list[dict[str, Any]]) -> None:
+    plan = load(plan_path)
+    minimal_case = {"case_id": "SYNTHETIC-STATUS-ONLY", "output_contract": {
+        "type": "object", "required": ["case_id", "status"],
+        "properties": {"case_id": {"type": "string"}, "status": {"type": "string"}}}}
+    minimal_path = work / "minimal-contract.json"
+    dump(minimal_path, minimal_case)
+    minimum_output = root / "partial-minimum"
+    dump(work / "contradictory-status.json", {"status": "complete", "uncertainty": []})
+    execute("actual partial status overrides contradictory complete draft", [sys.executable, str(SLIDEFLOW), "finalize",
+            "--case", str(minimal_path), "--output-dir", str(minimum_output), "--draft", str(work / "contradictory-status.json"),
+            "--status", "partial"], checks)
+    minimum_result = load(minimum_output / "result.json")
+    minimum_manifest = load(minimum_output / "delivery_manifest.json")
+    assert minimum_result["status"] == minimum_manifest["status"] == "partial"
+    assert any("PPTX absent" in str(item) for item in minimum_result["uncertainty"])
+    unknown_case = copy.deepcopy(minimal_case)
+    unknown_case["output_contract"]["required"].extend(["analysis_confidence", "approved", "references"])
+    unknown_case["output_contract"]["properties"].update({"analysis_confidence": {"type": "number"},
+            "approved": {"type": "boolean"}, "references": {"type": "array"}})
+    unknown_case_path = work / "unknown-required-contract.json"
+    dump(unknown_case_path, unknown_case)
+    unknown_output = root / "unknown-required-output"
+    execute("unknown required fields never become scientific zero false or empty evidence", [sys.executable, str(SLIDEFLOW), "finalize",
+            "--case", str(unknown_case_path), "--output-dir", str(unknown_output), "--draft", str(work / "contradictory-status.json"),
+            "--status", "complete"], checks, expected=2)
+    unknown_result = load(unknown_output / "result.json")
+    assert unknown_result["status"] == "partial"
+    assert all(unknown_result[name] is None for name in ("analysis_confidence", "approved", "references"))
+    assert len(load(unknown_output / "delivery_manifest.json")["unresolved_contract_fields"]) >= 3
+
+    assert not flow_module.numeric_in_text("12.5 units", "The observation was 112.5 units.")
+    assert not flow_module.numeric_in_text("31", "The protocol uses n=30 measurements.")
+    assert flow_module.numeric_in_text("1.2e-3", "The source reports 0.0012 exactly.")
+    assert not flow_module.numeric_in_text("1.3e1 units", "The source reports 12.5 units.")
+    checks.append({"name": "numeric boundaries integers scientific notation and unit matching", "passed": True})
+    assert flow_module.exported_text_contains("alpha beta gamma", "alpha 8 beta 6 gamma")
+    assert not flow_module.exported_text_contains("alpha beta gamma", "alpha 8 beta 6")
+    bad_title = copy.deepcopy(plan)
+    bad_title["slides"][2]["title"] = "Synthetic result is 13.5 units despite the evidence"
+    dump(work / "bad-title.json", bad_title)
+    execute("reject unsupported numeric action title", [sys.executable, str(SLIDEFLOW), "validate-plan",
+            "--plan", str(work / "bad-title.json"), "--inventory", str(work / "inventory.json"),
+            "--input-dir", str(input_dir)], checks, expected=2)
+    bad_notes = copy.deepcopy(plan)
+    bad_notes["slides"][2]["notes"] = "The speaker incorrectly adds 13.5 units."
+    dump(work / "bad-notes.json", bad_notes)
+    execute("reject unsupported numeric speaker-note claim", [sys.executable, str(SLIDEFLOW), "validate-plan",
+            "--plan", str(work / "bad-notes.json"), "--inventory", str(work / "inventory.json"),
+            "--input-dir", str(input_dir)], checks, expected=2)
+    scatter = copy.deepcopy(plan)
+    scatter["slides"][2]["charts"] = [{"kind": "scatter", "categories": ["A"],
+        "series": [{"name": "Synthetic", "values": [12.5]}], "evidence_ids": ["E-R"]}]
+    dump(work / "scatter-unsupported.json", scatter)
+    scatter_result = execute("schema rejects scatter instead of accepting a compiler-dead-end", [sys.executable, str(SLIDEFLOW), "validate-plan",
+            "--plan", str(work / "scatter-unsupported.json"), "--inventory", str(work / "inventory.json"),
+            "--input-dir", str(input_dir)], checks, expected=2)
+    assert "scatter" in scatter_result.stdout
+
+    checks.append({"name": "presentation-level stale references removed", "passed": True, **check_reference_cleanup()})
+    source_shape_evidence = [evidence("E-R", 3, "Synthetic result and Figure 1 caption",
+        "Under the synthetic condition, the observed value is 12.5 units. Figure 1 shows this illustrative observation.")]
+    collision_source = work / "collision-source.pptx"
+    make_start_deck(collision_source)
+    source_presentation = Presentation(str(collision_source))
+    source_picture = source_presentation.slides[0].shapes.add_picture(io.BytesIO(png_bytes((0, 255, 0))),
+                                                                      Inches(0.1), Inches(1.45), Inches(1), Inches(0.625))
+    source_presentation.save(collision_source)
+    collision_template_path = work / "collision-template.pptx"
+    collision_template(collision_template_path)
+    collision_plan = {"case_id": case_id, "slides": [{"slide_id": "COLLISION", "role": "content",
+        "title": "Synthetic cross-package resources remain independently addressable", "title_evidence_ids": ["E-R"],
+        "layout": {"name": "Blank"}, "source_slide": 1, "migration": {"copy_diagram_shapes": True},
+        "duration_seconds": 60, "notes": "Inspect source and template assets independently.",
+        "evidence": source_shape_evidence, "visuals": [{"source_shape": source_picture.name, "evidence_ids": ["E-R"]}]}]}
+    collision_plan_path = work / "collision-plan.json"
+    dump(collision_plan_path, collision_plan)
+    collision_deck = work / "collision-adapted.pptx"
+    execute("clone and rename colliding cross-package picture chart workbook parts", [sys.executable, str(COMPILER),
+            "--plan", str(collision_plan_path), "--template", str(collision_template_path), "--start-deck", str(collision_source),
+            "--mode", "adapt_start_deck", "--output", str(collision_deck), "--report", str(work / "collision-build.json")], checks)
+    with zipfile.ZipFile(collision_deck) as archive:
+        package_names = archive.namelist()
+        assert len(package_names) == len(set(package_names))
+        assert archive.testzip() is None
+    reopened = Presentation(str(collision_deck))
+    layout_picture = next(shape for shape in reopened.slide_layouts[6].shapes if "PICTURE" in str(shape.shape_type).upper())
+    migrated_picture = next(shape for shape in reopened.slides[0].shapes if "PICTURE" in str(shape.shape_type).upper())
+    assert layout_picture.image.blob == png_bytes((255, 0, 0))
+    assert migrated_picture.image.blob == png_bytes((0, 255, 0))
+    layout_chart = next(shape.chart for shape in reopened.slide_layouts[6].shapes if getattr(shape, "has_chart", False))
+    assert [str(item) for item in layout_chart.plots[0].categories] == ["TARGET"]
+    assert list(layout_chart.series[0].values) == [7]
+    collision_build = load(work / "collision-build.json")
+    assert collision_build["cross_package_renamed_parts"]
+    assert all(item["status"] == "verified" for item in collision_build["slides"][0]["post_save_native_verification"])
+    checks.append({"name": "template layout media chart and workbook survive source-name collisions", "passed": True,
+                   "renamed_parts": collision_build["cross_package_renamed_parts"]})
+    for label, source_reference, excluded in (("excluded", source_picture.name, True), ("nonexistent", "NO-SUCH-SHAPE", False)):
+        invalid_plan = copy.deepcopy(collision_plan)
+        invalid_plan["slides"][0]["visuals"][0]["source_shape"] = source_reference
+        if excluded:
+            invalid_plan["slides"][0]["migration"]["exclude_shape_ids"] = [int(source_picture.shape_id)]
+        invalid_path = work / f"invalid-source-shape-{label}.json"
+        dump(invalid_path, invalid_plan)
+        execute(f"reject {label} source_shape instead of recording a false expectation", [sys.executable, str(COMPILER),
+                "--plan", str(invalid_path), "--template", str(collision_template_path), "--start-deck", str(collision_source),
+                "--mode", "adapt_start_deck", "--output", str(work / f"invalid-source-shape-{label}.pptx"),
+                "--report", str(work / f"invalid-source-shape-{label}-build.json")], checks, expected=2)
+
+    fallback_plan = {"case_id": case_id, "slides": [{"slide_id": "FALLBACK", "role": "content",
+        "title": "Synthetic CJK text fallback keeps a readable role floor", "title_evidence_ids": ["E-R"],
+        "layout": {"name": "Title Only"}, "duration_seconds": 60,
+        "notes": "Inspect the actual Chinese text box and its role font floor.", "evidence": source_shape_evidence,
+        "bullets": [{"text": "这是用于容量估计与可读性检查的中文合成正文。" * 6, "evidence_ids": ["E-R"]}]}]}
+    fallback_path = work / "fallback-cjk.json"
+    dump(fallback_path, fallback_plan)
+    fallback_deck = work / "fallback-cjk.pptx"
+    execute("fit CJK text in a disclosed missing-body textbox", [sys.executable, str(COMPILER), "--plan", str(fallback_path),
+            "--template", str(template), "--mode", "from_template", "--output", str(fallback_deck),
+            "--report", str(work / "fallback-build.json")], checks)
+    assert "这是用于容量估计" in Presentation(str(fallback_deck)).slides[0].shapes[-1].text
+    low_font_plan = copy.deepcopy(fallback_plan)
+    low_font_plan["slides"][0]["bullets"][0]["font_pt"] = 8
+    dump(work / "low-font.json", low_font_plan)
+    execute("reject explicit font below the declared body floor", [sys.executable, str(COMPILER), "--plan", str(work / "low-font.json"),
+            "--template", str(template), "--mode", "from_template", "--output", str(work / "low-font.pptx"),
+            "--report", str(work / "low-font-build.json")], checks, expected=2)
+
+    chart_one = {"kind": "column", "categories": ["A", "B"], "series": [{"name": "Synthetic", "values": [12.5, 12.5]}],
+                 "evidence_ids": ["E-R"], "chart_title": "Synthetic bounded result"}
+    chart_two = {"kind": "bar", "categories": ["A", "B"], "series": [{"name": "Synthetic second view", "values": [12.5, 12.5]}],
+                 "evidence_ids": ["E-R"], "chart_title": "Synthetic second view"}
+    native_table = {"columns": ["Condition", "Value"], "rows": [["Synthetic", 12.5]], "evidence_ids": ["E-R"]}
+    def native_slide(slide_id: str, title_text: str, include_text: bool, objects: dict[str, Any]) -> dict[str, Any]:
+        result = {"slide_id": slide_id, "role": "content", "title": title_text, "title_evidence_ids": ["E-R"],
+                  "layout": {"name": "Title and Content"}, "duration_seconds": 60,
+                  "notes": "Inspect native object geometry rather than inferring it from build success.", "evidence": source_shape_evidence}
+        if include_text:
+            result["bullets"] = [{"text": "Keep the synthetic interpretation inside the single supplied condition.", "evidence_ids": ["E-R"]}]
+        result.update(objects)
+        return result
+    grid_plan = {"case_id": case_id, "slides": [native_slide("GRID1", "Synthetic text and native objects have separate regions", True,
+                    {"tables": [native_table], "charts": [chart_one]}),
+                    native_slide("GRID2", "Two default native charts occupy distinct regions", False,
+                    {"charts": [chart_one, chart_two]})]}
+    grid_path = work / "shared-regions.json"
+    dump(grid_path, grid_plan)
+    grid_deck = work / "shared-regions.pptx"
+    execute("partition shared body text table chart and two-chart geometry", [sys.executable, str(COMPILER), "--plan", str(grid_path),
+            "--template", str(template), "--mode", "from_template", "--output", str(grid_deck),
+            "--report", str(work / "shared-regions-build.json")], checks)
+    grid_build = load(work / "shared-regions-build.json")
+    assert len(grid_build["shared_region_partitions"]) == 2
+    def overlap_fraction(first: Any, second: Any) -> float:
+        width = max(0, min(first.left + first.width, second.left + second.width) - max(first.left, second.left))
+        height = max(0, min(first.top + first.height, second.top + second.height) - max(first.top, second.top))
+        smaller = min(first.width * first.height, second.width * second.height)
+        return width * height / smaller if smaller else 0
+    grid_presentation = Presentation(str(grid_deck))
+    first_slide = grid_presentation.slides[0]
+    body = next(shape for shape in first_slide.shapes if getattr(shape, "has_text_frame", False) and "single supplied condition" in shape.text)
+    native_shapes = [shape for shape in first_slide.shapes if getattr(shape, "has_table", False) or getattr(shape, "has_chart", False)]
+    assert len(native_shapes) == 2 and all(overlap_fraction(body, shape) == 0 for shape in native_shapes)
+    second_charts = [shape for shape in grid_presentation.slides[1].shapes if getattr(shape, "has_chart", False)]
+    assert len(second_charts) == 2 and overlap_fraction(second_charts[0], second_charts[1]) == 0
+    checks.append({"name": "default body and native objects have zero measured geometric overlap", "passed": True})
+
+    if not skip_render and (output / "qa_report.json").exists():
+        evidence_content = load(output / "evidence_map.json")
+        visual_claim = next(claim for record in evidence_content["slides"] for claim in record["claims"] if claim["path"] == "visuals[0]")
+        assert visual_claim["data"]["caption"]
+        visual_record = next(record for record in evidence_content["slides"] if record["slide_id"] == "S03")
+        assert visual_record["visual_assets"][0].get("sha256")
+        checks.append({"name": "evidence map preserves exact claim data and image hash", "passed": True})
+        unreviewed_output = root / "unreviewed-output"
+        shutil.copytree(output, unreviewed_output)
+        unreviewed_audit = relocate_root(load(output / "qa_report.json"), output, unreviewed_output)
+        unreviewed_audit.pop("review", None)
+        unreviewed_audit["scientific_review"] = {"status": "required"}
+        dump(unreviewed_output / "qa_report.json", unreviewed_audit)
+        execute("complete remains blocked without an explicit per-page scientific and visual review", [sys.executable, str(SLIDEFLOW), "finalize",
+                "--case", str(input_dir / "case.json"), "--output-dir", str(unreviewed_output),
+                "--deck", str(unreviewed_output / "presentation.pptx"), "--audit", str(unreviewed_output / "qa_report.json"),
+                "--draft", str(work / "result-draft.json"), "--status", "complete"], checks)
+        assert load(unreviewed_output / "result.json")["status"] == "partial"
+        assert any("review record" in item for item in load(unreviewed_output / "delivery_manifest.json")["finalization_failures"])
+        for mode in ("pdf-tamper", "stale-png"):
+            checked_output = root / mode
+            shutil.copytree(output, checked_output)
+            audit = relocate_root(load(output / "qa_report.json"), output, checked_output)
+            if mode == "pdf-tamper":
+                (checked_output / "preview" / "presentation.pdf").write_bytes(b"NOT-A-PDF")
+            else:
+                audit["render"]["status"] = "partial"
+                audit["render"]["png_pages"] = []
+                audit["render"]["png_sha256"] = {}
+                old_dir = checked_output / "old-run"
+                old_dir.mkdir()
+                shutil.copy2(checked_output / "preview" / "slide-1.png", old_dir / "slide-1.png")
+            dump(checked_output / "qa_report.json", audit)
+            execute(f"{mode} cannot obtain complete status", [sys.executable, str(SLIDEFLOW), "finalize",
+                    "--case", str(input_dir / "case.json"), "--output-dir", str(checked_output),
+                    "--deck", str(checked_output / "presentation.pptx"), "--audit", str(checked_output / "qa_report.json"),
+                    "--draft", str(work / "result-draft.json"), "--status", "complete"], checks)
+            assert load(checked_output / "result.json")["status"] == "partial"
+            if mode == "stale-png":
+                assert not any("old-run" in item for item in load(checked_output / "result.json")["previews"])
+        retry_script = work / "retry-renderer.py"
+        retry_state = work / "retry-renderer.state"
+        retry_script.write_text("#!/usr/bin/env python3\nimport pathlib, shutil, sys\n"
+            f"state = pathlib.Path({str(retry_state)!r})\n"
+            "if not state.exists():\n    state.write_text('attempted')\n    sys.exit(1)\n"
+            "out = pathlib.Path(sys.argv[sys.argv.index('--outdir') + 1])\n"
+            f"shutil.copy2({str(output / 'preview' / 'presentation.pdf')!r}, out / 'presentation.pdf')\n", encoding="utf-8")
+        retry_script.chmod(0o700)
+        execute("audit retries one fresh LibreOffice profile after a single conversion failure", [sys.executable, str(SLIDEFLOW), "audit",
+                "--deck", str(output / "presentation.pptx"), "--plan", str(plan_path), "--renderer", str(retry_script),
+                "--render-dir", str(work / "retry-render"), "--out", str(work / "retry-audit.json")], checks)
+        retry_report = load(work / "retry-audit.json")
+        attempts = retry_report["render"]["conversion_attempts"]
+        assert len(attempts) == 2 and attempts[0]["returncode"] == 1 and attempts[1]["returncode"] == 0
+        assert retry_report["render"]["status"] == "rendered"
+        checks.append({"name": "retry test reuses previously real-rendered PDF only for control-flow verification", "passed": True})
+        for label, tested_deck, tested_plan, tested_template in (("cjk", fallback_deck, fallback_path, template),
+                ("shared-regions", grid_deck, grid_path, template),
+                ("package-collisions", collision_deck, collision_plan_path, collision_template_path)):
+            qa_path = work / f"{label}-qa.json"
+            execute(f"real render and audit for {label}", [sys.executable, str(SLIDEFLOW), "audit", "--deck", str(tested_deck),
+                    "--plan", str(tested_plan), "--template", str(tested_template), "--render-dir", str(work / f"{label}-preview"),
+                    "--out", str(qa_path), "--min-font-pt", "9"], checks)
+            rendered_report = load(qa_path)
+            assert rendered_report["structural"]["status"] == "passed"
+            assert rendered_report["geometry"]["status"] != "failed"
+            assert rendered_report["render"]["status"] == "rendered"
+            exported_text_path = Path(rendered_report["render"]["pdf"]).parent / "exported.txt"
+            assert not rendered_report["render"]["title_text_not_extracted"], (label,
+                    rendered_report["render"]["title_text_not_extracted"],
+                    exported_text_path.read_text(encoding="utf-8", errors="replace") if exported_text_path.exists() else "no exported text")
 
 
 def main() -> int:
@@ -213,6 +547,25 @@ def main() -> int:
             assert audit["render"]["pdf_page_count"] == 4
             assert len(audit["render"]["png_pages"]) == 4
             assert Path(audit["render"]["contact_sheet"]).exists()
+            review_notes = [
+                "Synthetic cover: title/subtitle and contact sheet checked; scientific claim not applicable.",
+                "E-M quote was checked on synthetic PDF page 2; rendered title and full protocol bullet checked.",
+                "E-R quote and 12.5 units were checked on page 3; synthetic Figure 1 and final image rendering checked.",
+                "E-L limitation quote was checked on page 4; the closing scope statement and final rendering checked.",
+            ]
+            review_record = {"deck_sha256": audit["deck_sha256"], "reviewer": "Synthetic deterministic fixture checks; not human peer review",
+                             "reviewed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                             "method": "Exact fixture strings, numbers, native geometry and actual PDF/PNG checks; development contact sheets inspected separately.",
+                             "scientific_review": {"status": "reviewed"},
+                             "visual_review": {"status": "reviewed"},
+                             "pages": [{"slide": index,
+                                        "scientific_status": "not_applicable" if slide_spec.get("role") == "cover" else "reviewed",
+                                        "visual_status": "reviewed", "note": review_notes[index - 1]}
+                                       for index, slide_spec in enumerate(plan.get("slides", []), 1)]}
+            dump(work / "synthetic-review.json", review_record)
+            execute("audit binds complete synthetic source and render review to deck hash", [sys.executable, str(SLIDEFLOW), "audit",
+                    "--deck", str(deck), "--plan", str(plan_path), "--template", str(template), "--render-dir", str(output / "preview"),
+                    "--out", str(output / "qa_report.json"), "--min-font-pt", "9", "--review-record", str(work / "synthetic-review.json")], checks)
             distorted = work / "distorted.pptx"
             shutil.copy2(deck, distorted)
             distorted_presentation = Presentation(str(distorted))
@@ -252,6 +605,37 @@ def main() -> int:
             assert typed_result["status"] == "complete", typed_result
             assert all(isinstance(typed_result[name], str) for name in ("pptx", "pdf", "evidence_map"))
             assert all(isinstance(item, str) for item in typed_result["previews"])
+            public_case = load(input_dir / "case.json")
+            public_case["output_contract"] = ["case_id", "status", "editable_source", "export_artifact",
+                                               "content_map", "compliance_checks", "exceptions"]
+            public_case_path = work / "public-contract-case.json"
+            dump(public_case_path, public_case)
+            public_output = root / "public-contract-output"
+            shutil.copytree(output, public_output)
+            public_qa = load(public_output / "qa_report.json")
+            def relocate_audit_paths(value: Any) -> Any:
+                if isinstance(value, str):
+                    return value.replace(str(output), str(public_output))
+                if isinstance(value, list):
+                    return [relocate_audit_paths(item) for item in value]
+                if isinstance(value, dict):
+                    return {key: relocate_audit_paths(item) for key, item in value.items()}
+                return value
+            dump(public_output / "qa_report.json", relocate_audit_paths(public_qa))
+            execute("preserve exact public seven-field result contract", [sys.executable, str(SLIDEFLOW), "finalize",
+                    "--case", str(public_case_path), "--output-dir", str(public_output),
+                    "--deck", str(public_output / "presentation.pptx"), "--audit", str(public_output / "qa_report.json"),
+                    "--draft", str(work / "result-draft.json"), "--status", "complete"], checks)
+            public_result = load(public_output / "result.json")
+            assert public_result["status"] == "complete", public_result
+            assert list(public_case["output_contract"]) == ["case_id", "status", "editable_source", "export_artifact",
+                                                               "content_map", "compliance_checks", "exceptions"]
+            assert all(name in public_result for name in public_case["output_contract"]), public_result
+            assert public_result["editable_source"] == "presentation.pptx"
+            assert public_result["export_artifact"] == "preview/presentation.pdf", public_result
+            assert isinstance(public_result["content_map"], list) and len(public_result["content_map"]) == 4
+            assert isinstance(public_result["compliance_checks"], dict)
+            assert public_result["exceptions"] == []
             stale_output = root / "stale-audit-output"
             shutil.copytree(output, stale_output)
             changed_deck = work / "changed-after-audit.pptx"
@@ -318,6 +702,7 @@ def main() -> int:
             assert handle.read(2) == b"PK"
         checks.append({"name": "native chart category series and source notes round-trip", "passed": True,
                        "categories": categories, "series_values": values, "tables": len(tables), "charts": len(charts)})
+        run_extended_checks(root, work, input_dir, plan_path, output, template, case_id, args.skip_render, checks)
         if args.artifacts:
             artifact_dir = Path(args.artifacts).resolve()
             skill_root = SCRIPT_DIR.parent.resolve()
@@ -329,6 +714,14 @@ def main() -> int:
             shutil.copytree(output, artifact_dir / "from-template")
             shutil.copy2(adapted, artifact_dir / "adapted.pptx")
             shutil.copy2(work / "adapt-build.json", artifact_dir / "adapt-build.json")
+            for label, deck_name in (("cjk", "fallback-cjk.pptx"), ("shared-regions", "shared-regions.pptx"),
+                                     ("package-collisions", "collision-adapted.pptx")):
+                if (work / deck_name).exists():
+                    shutil.copy2(work / deck_name, artifact_dir / f"{label}.pptx")
+                for suffix in ("-qa.json", "-preview/contact-sheet.png"):
+                    candidate = work / f"{label}{suffix}"
+                    if candidate.exists():
+                        shutil.copy2(candidate, artifact_dir / f"{label}{suffix.replace('/', '-')}")
             checks.append({"name": "synthetic artifacts exported outside Skill", "passed": True,
                            "path": str(artifact_dir), "formal_case_output": False})
     failed = [item for item in checks if item.get("passed") is False]

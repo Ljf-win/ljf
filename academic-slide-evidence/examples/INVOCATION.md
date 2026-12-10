@@ -13,8 +13,10 @@
 
 ```bash
 SKILL=/skills/weekly-skill
+python3 "$SKILL/scripts/slideflow.py" finalize \
+  --case /input/case.json --output-dir /app/output --status partial
 python3 "$SKILL/scripts/slideflow.py" probe \
-  --input-dir /input --work-dir /app/work --output-dir /app/output
+  --input-dir /input --work-dir /app/work --output-dir /app/output --max-probe-seconds 90
 python3 "$SKILL/scripts/slideflow.py" inspect-pptx \
   --pptx /input/template.pptx --out /app/work/template.json
 # Agent 阅读真实材料后，把 /app/work/plan.json 写成与示例同样结构的页面计划。
@@ -29,13 +31,18 @@ python3 "$SKILL/scripts/slideflow.py" audit \
   --deck /app/output/presentation.pptx --plan /app/work/plan.json \
   --template /input/template.pptx --render-dir /app/output/preview \
   --out /app/output/qa_report.json
+# Agent 核对源页、QA、contact sheet 和异常页大图后，按 SKILL.md 格式写真实逐页 review-record。
+python3 "$SKILL/scripts/slideflow.py" audit \
+  --deck /app/output/presentation.pptx --plan /app/work/plan.json \
+  --template /input/template.pptx --render-dir /app/output/preview \
+  --out /app/output/qa_report.json --review-record /app/work/review-record.json
 python3 "$SKILL/scripts/slideflow.py" finalize \
   --case /input/case.json --output-dir /app/output \
   --deck /app/output/presentation.pptx --audit /app/output/qa_report.json \
   --draft /app/work/result-draft.json --status complete
 ```
 
-若 `--status complete` 但缺少真实 PDF/PNG，或结构、几何、渲染检查失败，`finalize` 会降为 `partial`。这并不代替 Agent 对科学内容和联系表的实际目视复核。
+若 `--status complete` 但缺少真实 PDF/PNG、hash-bound review record，或存在未解决的结构、几何、渲染检查，`finalize` 会降为 `partial`。完整字段的形状不代替实际科学内容和联系表复核。
 
 ## 起始 deck 适配
 
