@@ -24,7 +24,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.2"
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
 ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -211,6 +211,11 @@ def populate_contract_artifacts(result, contract, output, stem="figure"):
         if not p.is_file(): return None
         return {"path":name,"role":role,"bytes":p.stat().st_size,"sha256":sha256(p)}
     editable=artifact(f"{stem}.svg","editable vector source")
+    editable_items=[]
+    if stem!="figure":
+        original_editable=artifact("figure.svg","original generated editable vector source")
+        if original_editable: editable_items.append(original_editable)
+    if editable: editable_items.append(editable)
     exports=[x for x in [artifact(f"{stem}.png","rendered PNG export"),artifact(f"{stem}.pdf","vector PDF export"),artifact(f"{stem}_pdf_preview.png","rendered PDF-page preview")] if x]
     mapping=artifact("mapping.json","bidirectional source mapping")
     changes=artifact("change_log.json","source and modification record")
@@ -244,8 +249,8 @@ def populate_contract_artifacts(result, contract, output, stem="figure"):
     contract_keys=set(contract)|set(contract.get("properties",{}))
     for key in sorted(contract_keys):
         norm=key.lower()
-        if norm in {"editable_source","editable_sources","editable_source_file","editable_source_files","main_editable_source"} and editable:
-            put(key,[editable],editable)
+        if norm in {"editable_source","editable_sources","editable_source_file","editable_source_files","main_editable_source"} and editable_items:
+            put(key,editable_items,editable)
         elif norm in {"export","exports","exported_file","exported_files","export_files","target_exports"} and exports:
             primary=next((x for x in exports if x["path"].endswith(".pdf")),exports[0])
             put(key,exports,primary)
@@ -529,6 +534,10 @@ def validate_spec(spec):
                     errors.append(f"{tid}/{row.get('row_id')}/{cname}: missing cell must have value:null")
     if not spec.get("panels"):
         errors.append("At least one panel is required")
+    panel_ids=[p.get("panel_id",f"P{i+1}") for i,p in enumerate(spec.get("panels",[]))]
+    if any(not pid for pid in panel_ids) or len(panel_ids)!=len(set(panel_ids)):
+        errors.append("panel_id values must be present and unique")
+    panel_id_set=set(panel_ids)
     for pi, panel in enumerate(spec.get("panels", [])):
         pid = panel.get("panel_id", f"P{pi+1}")
         kind = panel.get("kind")
@@ -592,9 +601,30 @@ def validate_spec(spec):
         if (pid, sid) in seen:
             errors.append(f"Duplicate series_id within panel: {pid}/{sid}")
         seen.add((pid, sid))
-    for ann in spec.get("annotations", []):
+    annotation_ids=[]
+    for ai,ann in enumerate(spec.get("annotations", []),1):
+        aid=ann.get("annotation_id",f"A{ai}");annotation_ids.append(aid)
         if not ann.get("source_locators"):
-            warnings.append(f"Annotation {ann.get('annotation_id', '?')} has no source_locators; explain its basis")
+            warnings.append(f"Annotation {aid} has no source_locators; explain its basis")
+        if ann.get("panel_id",panel_ids[0] if panel_ids else None) not in panel_id_set:
+            errors.append(f"Annotation {aid}: unknown panel_id {ann.get('panel_id')}")
+        kind=ann.get("type","text")
+        if kind not in {"text","significance"}:
+            errors.append(f"Annotation {aid}: unsupported type {kind}")
+        if not ann.get("text"):
+            errors.append(f"Annotation {aid}: visible text is required")
+        if kind=="significance":
+            missing=[k for k in ["x1","x2","y"] if k not in ann]
+            if missing: errors.append(f"Annotation {aid}: missing significance geometry {missing}")
+            else:
+                try:
+                    x1,x2,y=float(ann["x1"]),float(ann["x2"]),float(ann["y"])
+                    if not all(math.isfinite(v) for v in [x1,x2,y]) or x1==x2:
+                        errors.append(f"Annotation {aid}: significance geometry must be finite with x1 != x2")
+                except Exception:
+                    errors.append(f"Annotation {aid}: significance geometry must be numeric")
+    if len(annotation_ids)!=len(set(annotation_ids)):
+        errors.append("annotation_id values must be unique")
     if errors:
         raise ChartError("Spec validation failed:\n- " + "\n- ".join(errors))
     return warnings
@@ -1907,6 +1937,7 @@ def artifact_role(name):
            "reverse_lookup.json":"cell-to-mark reverse lookup","mark_lookup.json":"mark-to-cell reverse lookup"}
     if name in known: return known[name]
     if name.endswith("_pdf_preview.png"): return "real rendered PDF-page preview"
+    if name.startswith("review_") and name.endswith(".json"): return "actual stem-specific visual review record"
     if name.endswith(".svg"): return "editable vector source"
     if name.endswith(".png"): return "rendered raster export"
     if name.endswith(".pdf"): return "vector PDF export"
@@ -1918,17 +1949,33 @@ def artifact_role(name):
 REVIEW_CHECKS = ["scientific_entities", "spatial_and_category_relations", "data_encoding", "axes_units_errors", "legend_labels_annotations", "editable_source_and_exports"]
 
 
+def review_path(output, stem="figure"):
+    return Path(output)/("review.json" if stem=="figure" else f"review_{stem}.json")
+
+
 def check_visual_review(output, stem="figure"):
-    path=Path(output)/"review.json"
+    path=review_path(output,stem)
+    # Backward compatibility for a single edited review written by an older version,
+    # accepted only when its declared stem or reviewed PNG identifies this exact stem.
+    if stem!="figure" and not path.is_file() and (Path(output)/"review.json").is_file():
+        try:
+            legacy=load(Path(output)/"review.json")
+            legacy_paths={x.get("path") for x in legacy.get("reviewed_artifacts",[])}
+            if legacy.get("stem")==stem or f"{stem}.png" in legacy_paths: path=Path(output)/"review.json"
+        except Exception:
+            pass
     if not path.is_file():
-        return {"status":"required","errors":["Visual review missing: open the final PNG and PDF-page preview, then record review.json before final delivery."]}
+        return {"status":"required","errors":[f"Visual review missing for {stem}: open the final PNG and PDF-page preview, then record {path.name} before final delivery."]}
     errors=[]
     try:
         review=load(path)
+        if review.get("stem") not in {None,stem}: errors.append(f"Visual review belongs to {review.get('stem')}, not {stem}")
         if review.get("status") not in {"pass","pass_with_limitations"}:
             errors.append("Visual review status is not pass or pass_with_limitations")
         missing=[c for c in REVIEW_CHECKS if c not in review.get("checks_completed",[])]
         if missing: errors.append(f"Visual review checklist incomplete: {missing}")
+        reviewed_paths={item.get("path") for item in review.get("reviewed_artifacts",[])}
+        if f"{stem}.png" not in reviewed_paths: errors.append(f"Visual review does not include the required {stem}.png")
         for item in review.get("reviewed_artifacts",[]):
             p=Path(output)/item.get("path","")
             if not p.is_file(): errors.append(f"Reviewed artifact missing: {p}")
@@ -1936,7 +1983,7 @@ def check_visual_review(output, stem="figure"):
         if not review.get("notes"):
             errors.append("Visual review needs concrete notes, not an empty approval")
     except Exception as exc:
-        errors.append(f"Cannot read review.json: {exc}")
+        errors.append(f"Cannot read {path.name}: {exc}")
     return {"status":"pass" if not errors else "fail","errors":errors,"path":str(path)}
 
 
@@ -1955,12 +2002,13 @@ def cmd_review(args):
     if unknown: raise ChartError(f"Unknown review checks: {unknown}")
     if args.status in {"pass","pass_with_limitations"} and set(checks)!=set(REVIEW_CHECKS):
         raise ChartError("A passing review requires every checklist item: "+", ".join(REVIEW_CHECKS))
-    review={"status":args.status,"reviewed_at":now(),"reviewer":"agent visual inspection (native image/PDF preview)",
+    review={"status":args.status,"stem":args.stem,"reviewed_at":now(),"reviewer":"agent visual inspection (native image/PDF preview)",
             "checks_completed":checks,"reviewed_artifacts":reviewed,"notes":args.notes,
             "open_issues":args.issue or [],
             "declaration":"This record is valid only if the listed previews were actually opened and compared with source evidence; it is not automated scientific approval."}
-    dump(output/"review.json",review)
-    print(json.dumps({"status":review["status"],"reviewed_artifacts":len(reviewed),"review":str(output/"review.json")},ensure_ascii=False))
+    path=review_path(output,args.stem)
+    dump(path,review)
+    print(json.dumps({"status":review["status"],"reviewed_artifacts":len(reviewed),"review":str(path)},ensure_ascii=False))
     return 0
 
 
@@ -1995,8 +2043,9 @@ def cmd_verify(args):
         if result.get("case_id")!=spec.get("case_id"): errors.append("result.json case_id differs from chart_spec.json")
         review_state=check_visual_review(output,stem)
         reports["visual_review"]=review_state
-        if (output/"review.json").is_file():
-            reports["visual_review"]["record"]=load(output/"review.json")
+        recorded_review=Path(review_state.get("path",""))
+        if recorded_review.is_file():
+            reports["visual_review"]["record"]=load(recorded_review)
         if not args.allow_pending_review:
             errors.extend(review_state["errors"])
     except Exception as exc:
@@ -2011,8 +2060,9 @@ def cmd_verify(args):
         "editable_source_and_exports": [f"{stem}.svg", f"{stem}.png", f"{stem}.pdf", "export_checks.json", "rerender_check.json"],
     }
     review_checks = set()
-    if (output / "review.json").is_file():
-        review_checks = set(load(output / "review.json").get("checks_completed", []))
+    recorded_review = Path(reports.get("visual_review", {}).get("path", ""))
+    if recorded_review.is_file():
+        review_checks = set(load(recorded_review).get("checks_completed", []))
     completeness = {}
     stem = getattr(args, "stem", "figure")
     for name, evidence in checkpoints.items():
@@ -2238,17 +2288,33 @@ def cmd_finalize_edit(args):
         case_id,contract=None,{}
         errors.append("No output-contract snapshot or /input/case.json")
     inventory=load(work/"input_inventory.json") if (work/"input_inventory.json").is_file() else {"files":[]}
+    previous={}
+    if (output/"result.json").is_file():
+        try: previous=load(output/"result.json")
+        except Exception: previous={}
+    previous_evidence=previous.get("evidence",[]) if isinstance(previous.get("evidence",[]),list) else []
+    if previous_evidence and args.stem!="figure" and (output/"figure.png").is_file():
+        original_review=check_visual_review(output,"figure")
+        errors.extend("Original generation: "+e for e in original_review["errors"])
+    previous_changes=previous.get("change_records",[]) if isinstance(previous.get("change_records",[]),list) else []
+    edit_evidence={"kind":"source_preserving_svg_edit","original_sha256":change.get("source_sha256"),
+                   "edited_sha256":change.get("output_sha256"),"changes":change.get("changes",[])}
+    combined_uncertainties=list(previous.get("uncertainties",[]) if isinstance(previous.get("uncertainties",[]),list) else [])
+    combined_uncertainties.append({"issue":"Source-preserving presentation/text edit only","status":"resolved","impact":"No source-data geometry was changed"})
+    combined_limitations=list(previous.get("limitations",[]) if isinstance(previous.get("limitations",[]),list) else [])
+    edit_limit="Only authorized text/presentation attributes were edited. Scientific/data changes require the frozen-spec build path."
+    if edit_limit not in combined_limitations: combined_limitations.append(edit_limit)
     artifacts=[]
     for p in sorted(output.rglob("*")):
         if p.is_file() and p.name not in {"result.json","manifest.json"}:
             artifacts.append({"path":rel_or_abs(p,output),"role":artifact_role(p.name),"bytes":p.stat().st_size,"sha256":sha256(p)})
     status="ok" if not errors else "partial"
     result=merge_result(output,case_id or "unknown",contract,status=status,artifacts=artifacts,
-                        sources=[{"path":x["path"],"sha256":x["sha256"],"bytes":x["bytes"]} for x in inventory.get("files",[])],
-                        evidence=change.get("changes",[]),change_records=change.get("changes",[]),errors=errors,
-                        uncertainties=[{"issue":"Source-preserving presentation/text edit only","status":"resolved","impact":"No source-data geometry was changed"}],
+                        sources=previous.get("sources") or [{"path":x["path"],"sha256":x["sha256"],"bytes":x["bytes"]} for x in inventory.get("files",[])],
+                        evidence=previous_evidence+[edit_evidence],change_records=previous_changes+change.get("changes",[]),errors=errors,
+                        uncertainties=combined_uncertainties,uncertainty=combined_uncertainties,
                         pending_human=[] if not errors else ["Resolve the recorded edit/export/review errors before final use."],
-                        limitations=["Only authorized text/presentation attributes were edited. Scientific/data changes require the frozen-spec build path."],
+                        limitations=combined_limitations,
                         runtime={"phase":"final_validated" if not errors else "validation_failed","skill_version":VERSION,"updated_at":now(),
                                  "original_sha256":change.get("source_sha256"),"edited_sha256":change.get("output_sha256")})
     populate_contract_artifacts(result,contract,output,args.stem)
@@ -2335,6 +2401,12 @@ def cmd_edit_svg(args):
     report={"status":"pass","source_sha256":sha256(before),"output_sha256":sha256(after),
             "original_preserved":str(before),"output":str(after),"changes":log,
             "limit":"Presentation/text-only edit. Source-cell changes require chartkit build; no scientific correctness is inferred."}
+    if args.log and Path(args.log).is_file():
+        try:
+            prior=load(args.log)
+            if isinstance(prior,dict): report["previous_change_log"]=prior
+        except Exception as exc:
+            raise ChartError(f"Existing change log is unreadable; preserve it explicitly before editing: {exc}")
     if args.log: dump(args.log,report)
     print(json.dumps({"status":"pass","output":str(after),"changes":len(log),"source_sha256":report["source_sha256"]},ensure_ascii=False))
     return 0

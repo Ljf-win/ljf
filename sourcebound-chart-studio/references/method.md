@@ -53,6 +53,8 @@ For any data update:
 
 For a style-only change to a generated chart, edit only visual fields in a new spec, rebuild, and record the changed paths with `diff-spec`. For a supplied original SVG, use the conservative `edit-svg` path described in `SKILL.md`; it never authorizes source-data geometry changes.
 
+For a generate-then-edit workorder, keep the original `figure.svg`, mappings, build evidence and `review.json`; write the edited SVG and `review_edited.json` separately. `finalize-edit` requires both current reviews when the generated original is part of the delivery and appends edit evidence instead of replacing generation evidence. Array-type editable-source contract fields contain both the original and edited SVG.
+
 ## Scientific and visual review
 
 Compare at least one mark per series and every extreme/zero/error-bearing mark against the actual source. Then check:

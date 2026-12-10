@@ -119,7 +119,7 @@ Significance annotation (transcribed only):
  "source_locators":[{"source_id":"S1","locator":"figure 2 and legend","quote":"** P < 0.01"}]}
 ```
 
-`x1`, `x2`, `y`, `height` are data coordinates. The Agent must inspect the render for collision and clipping. A significance label without a supplied definition belongs in `uncertainties`.
+`x1`, `x2`, `y`, `height` are data coordinates. `panel_id` must reference an existing panel, annotation IDs must be unique, visible text is required, and only `text` or `significance` types are accepted. Invalid targets/types fail validation instead of being moved to the first panel or silently omitted. The Agent must inspect the render for collision and clipping. A significance label without a supplied definition belongs in `uncertainties`.
 
 ## Style
 

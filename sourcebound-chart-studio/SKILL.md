@@ -44,6 +44,7 @@ Repeat `--quote` for each entity name, axis label/unit, caption fragment or tabl
 - **Data update:** preserve the old spec/outputs → reread changed actual cells → `diff-spec` with explicit authorized cells → rebuild all marks/mappings/exports → inspect and verify. Never patch only the SVG number.
 - **Style update to a generated chart:** change only visual fields in a new spec → rebuild → compare and review. Data stay frozen and source-audited.
 - **Presentation/text edit to a supplied SVG:** preserve original bytes and IDs → `edit-svg` → real `export-svg` from the final edited SVG → visual review → `finalize-edit`. For data/geometry changes, use the frozen-spec rebuild path instead.
+- **Generate and then edit in one workorder:** complete both stages. Keep `figure.svg` and the original mapping evidence, create `edited.svg` from that exact original, export and review the edited files, then run `finalize-edit`. The final `result.json` must retain generation mappings plus edit evidence; array-type editable-source contract fields include both `figure.svg` and `edited.svg`. Do not stop after the initial build or overwrite the generation evidence with the edit log.
 - **PDF/raster-only original:** original layers cannot be recovered by renaming the file. Retain it as evidence; reconstruct only source-supported content, disclose the lost editability, or return a partial result.
 - **Missing/ambiguous material:** omit unsupported marks, record exclusions and uncertainties, and remain partial. Do not fill gaps from domain expectations.
 
@@ -147,7 +148,7 @@ python3 /skills/weekly-skill/scripts/chartkit.py export-svg \
 
 The edit JSON contains `changes:[{element_id, operation:"update", text?, attributes?, reason, source_locators}]`; see [examples/synthetic_edit.json](examples/synthetic_edit.json). Only existing IDs and text/presentation attributes are supported. Original bytes and all unlisted identified elements must remain structurally unchanged. Data values, path geometry and unrecognized additions/removals are not authorized by this editor.
 
-`export-svg` discovers CairoSVG, `rsvg-convert`, Inkscape, or LibreOffice plus `pdftoppm`; it records the actual renderer/commands/hashes and never creates placeholder previews. After opening `edited.png` and `edited_pdf_preview.png`, run `review --stem edited ...` with the same six checks and concrete notes, then:
+`export-svg` discovers CairoSVG, `rsvg-convert`, Inkscape, or LibreOffice plus `pdftoppm`; it records the actual renderer/commands/hashes and never creates placeholder previews. After opening `edited.png` and `edited_pdf_preview.png`, run `review --stem edited ...` with the same six checks and concrete notes; this writes `review_edited.json` and does not overwrite the original `review.json`. In a generate-then-edit workorder, both stem-specific reviews must be current. Then run:
 
 ```bash
 python3 /skills/weekly-skill/scripts/chartkit.py finalize-edit \
@@ -156,7 +157,7 @@ python3 /skills/weekly-skill/scripts/chartkit.py finalize-edit \
   --export-checks /app/output/edit_export_checks.json
 ```
 
-This final gate checks original/edited hashes, final-SVG export provenance and current visual review, then retains all original result-contract fields.
+This final gate checks original/edited hashes, final-SVG export provenance and current visual review, then retains all original result-contract fields. When a generated figure was edited, prior mapping/axis/legend evidence and build records are preserved alongside the new edit evidence; the original generation log is embedded in the edit log instead of being discarded. Both the original `review.json` and edited `review_edited.json` must pass before the combined result can become `ok`.
 
 ## 7. Final artifact and evidence gate
 

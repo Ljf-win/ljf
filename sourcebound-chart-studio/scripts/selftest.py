@@ -154,6 +154,15 @@ def main():
         assert code==2 and r["status"]=="partial" and any("log-scale" in str(e) for e in r["errors"]),(code,r.get("errors"))
         record("log_scale_symmetric_error_rejected","additive errors on a log axis fail explicitly instead of drawing ambiguous geometry")
 
+        bad_annotation=base_spec()
+        bad_annotation["annotations"]=[{"annotation_id":"BAD","type":"significance","panel_id":"NOT_A_PANEL","text":"*","x1":0,"x2":1,"y":2}]
+        out=root/"bad_annotation"/"output";work=root/"bad_annotation"/"work";sp=root/"bad_annotation"/"spec.json";sp.parent.mkdir()
+        chartkit.dump(sp,bad_annotation)
+        code=chartkit.main(["build","--spec",str(sp),"--output",str(out),"--work",str(work)])
+        r=chartkit.load(out/"result.json")
+        assert code==2 and any("unknown panel_id" in str(e) for e in r["errors"]),(code,r.get("errors"))
+        record("annotation_panel_validation","unknown annotation panels and unsupported annotation types fail instead of being misplaced or omitted silently")
+
         # Real delimited-file reread, exact raw literal, zero and missing behavior.
         csvdir=root/"real_csv";csvdir.mkdir()
         csvpath=csvdir/"actual.csv"
@@ -250,6 +259,38 @@ def main():
                             "--export-checks",str(export_dir/"export_checks.json")])
         assert code==2 and chartkit.load(finalout/"result.json")["status"]=="partial"
         record("edit_requires_visual_review","finalization remains partial without an actual visual review")
+
+        # Build-then-edit must preserve the complete generation evidence chain as well as the edit.
+        combined_out=root/"contract"/"out";combined_work=root/"contract"/"work"
+        combined=base_spec();combined["case_id"]="SYNTHETIC-CONTRACT"
+        combined_spec=root/"contract"/"combined_spec.json";chartkit.dump(combined_spec,combined)
+        code=chartkit.main(["build","--spec",str(combined_spec),"--output",str(combined_out),"--work",str(combined_work)])
+        generated=chartkit.load(combined_out/"result.json")
+        assert code==2 and generated["status"]=="partial" and generated["evidence"]
+        combined_original=combined_out/"figure.svg";original_hash=hashlib.sha256(combined_original.read_bytes()).hexdigest()
+        combined_changes=root/"contract"/"edit.json"
+        chartkit.dump(combined_changes,{"changes":[{"element_id":"title-P1","text":"Combined synthetic edit","reason":"combined evidence regression"}]})
+        code=chartkit.main(["edit-svg","--original",str(combined_original),"--output",str(combined_out/"edited.svg"),
+                            "--changes",str(combined_changes),"--log",str(combined_out/"change_log.json")])
+        assert code==0 and hashlib.sha256(combined_original.read_bytes()).hexdigest()==original_hash
+        chartkit.main(["export-svg","--svg",str(combined_out/"edited.svg"),"--output",str(combined_out),
+                       "--stem","edited","--formats","png,pdf","--dpi","72","--report",str(combined_out/"edit_export_checks.json")])
+        if (combined_out/"edited.png").is_file():
+            review_code=chartkit.main(["review","--output",str(combined_out),"--stem","edited","--status","fail",
+                                       "--notes","Synthetic negative-path test only; no visual approval is asserted."])
+            assert review_code==0 and (combined_out/"review_edited.json").is_file()
+            assert not (combined_out/"review.json").exists(),"edited review must not overwrite the original figure review"
+            assert chartkit.check_visual_review(combined_out,"edited")["path"].endswith("review_edited.json")
+        code=chartkit.main(["finalize-edit","--output",str(combined_out),"--work",str(combined_work),"--stem","edited",
+                            "--original",str(combined_original),"--change-log",str(combined_out/"change_log.json"),
+                            "--export-checks",str(combined_out/"edit_export_checks.json")])
+        final=chartkit.load(combined_out/"result.json")
+        assert code==2 and final["status"]=="partial"
+        assert len(final["evidence"])==len(generated["evidence"])+1
+        assert final["evidence"][-1]["kind"]=="source_preserving_svg_edit"
+        assert final["custom_note"] is None and final["editable_source"]==["figure.svg","edited.svg"]
+        assert "previous_change_log" in chartkit.load(combined_out/"change_log.json")
+        record("combined_build_edit_evidence","generation mappings and edit records coexist; original and edited SVGs both remain addressable")
 
     summary={"status":"pass","test_count":len(RESULTS),"results":RESULTS,
              "scope":"Synthetic structural regression only. No official case was accessed; no visual approval or score is claimed."}
