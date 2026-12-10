@@ -401,8 +401,21 @@ def main():
 
     with open(args.model, "r", encoding="utf-8-sig") as fh:
         model = json.load(fh)
+    try:
+        from normalize import looks_like_chart, normalize_model, normalize_data
+        if looks_like_chart(model):
+            normalize_data(model)
+        elif isinstance(model, dict):
+            normalize_model(model)
+    except Exception:
+        pass
     fig = parse_fig(args.svg)
-    if model.get("chart_type"):
+    try:
+        from normalize import looks_like_chart as _llc
+        is_chart = _llc(model)
+    except Exception:
+        is_chart = bool(model.get("chart_type"))
+    if is_chart:
         rows = verify_chart(model, fig)
     else:
         rows = verify_schematic(model, fig)
