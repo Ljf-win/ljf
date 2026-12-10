@@ -146,6 +146,14 @@ def case_pipeline(tmp, chart=False):
     a = open(os.path.join(out, "figure.svg"), "rb").read()
     b = open(os.path.join(out, "figure2.svg"), "rb").read()
     assert a == b, "SVG build not deterministic"
+    # evidence_check: quotes must verify verbatim against the source text
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "evidence_check.py"),
+             "--model", model, "--input", inp, "--work", work])
+    assert r.returncode == 0, r.stderr
+    if not chart:
+        rep = json.load(open(os.path.join(work, "evidence_report.json")))
+        assert all(x["status"] == "verified" for x in rep), \
+            f"demo quotes not verbatim: {[x for x in rep if x['status'] != 'verified']}"
     # check.py runs clean
     r = run([sys.executable, os.path.join(SKILL, "scripts", "check.py"),
              "--output", out, "--model", model, "--work", work])
@@ -201,6 +209,46 @@ def case_autolayout(tmp):
     return "auto-layout: coordinate-free model -> positioned SVG + exports + check OK"
 
 
+def case_bad_quote(tmp):
+    """A paraphrased (non-verbatim) quote must be flagged by evidence_check and
+    drive finalize to status=partial. The pipeline itself must not crash."""
+    inp = stage_inputs(tmp, "normal")
+    out, work = os.path.join(tmp, "out"), os.path.join(tmp, "work")
+    os.makedirs(out); os.makedirs(work)
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "ingest.py"),
+             "--input", inp, "--output", out, "--work", work])
+    assert r.returncode == 0, r.stderr
+    model = json.load(open(os.path.join(DEMO, "demo_model.json")))
+    model["entities"][0]["evidence"]["quote"] = \
+        "BMP2 sticks to the receptor (paraphrased, NOT verbatim)"
+    bad_model = os.path.join(work, "figure_model.json")
+    json.dump(model, open(bad_model, "w"))
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "evidence_check.py"),
+             "--model", bad_model, "--input", inp, "--work", work])
+    assert r.returncode == 0, r.stderr
+    rep = json.load(open(os.path.join(work, "evidence_report.json")))
+    flagged = [x for x in rep if x["status"] == "not_found"]
+    assert flagged, "paraphrased quote was not flagged"
+    # pipeline continues; finalize degrades honestly to partial
+    for args in (["build_svg.py", "--model", bad_model, "--out",
+                  os.path.join(out, "figure.svg")],
+                 ["render_mpl.py", "--model", bad_model, "--outdir", out,
+                  "--type", "mechanism"]):
+        r = run([sys.executable, os.path.join(SKILL, "scripts", args[0])] + args[1:])
+        assert r.returncode == 0, r.stderr
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "check.py"),
+             "--output", out, "--model", bad_model, "--work", work])
+    r = run([sys.executable, os.path.join(SKILL, "scripts", "finalize.py"),
+             "--input", inp, "--output", out, "--work", work, "--model", bad_model,
+             "--pipeline", "render_mpl"])
+    assert r.returncode == 0, r.stderr
+    res = json.load(open(os.path.join(out, "result.json")))
+    assert res["status"] == "partial", f"expected partial, got {res['status']}"
+    verb = [c for c in res["compliance_checks"] if c["id"] == "CC-evidence-verbatim"]
+    assert verb and verb[0]["status"] == "fail"
+    return f"bad-quote: paraphrased quote flagged; finalize degraded to partial ({len(flagged)} flagged)"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--keep", action="store_true")
@@ -211,7 +259,8 @@ def main():
     for name, fn in [("normal", case_pipeline), ("chart", case_pipeline),
                      ("autolayout", case_autolayout),
                      ("empty", case_empty), ("bad-json", case_bad),
-                     ("missing-material", case_missing), ("oversize-file", case_oversize)]:
+                     ("missing-material", case_missing), ("oversize-file", case_oversize),
+                     ("bad-quote", case_bad_quote)]:
         tmp = os.path.join(tmp_root, name)
         os.makedirs(tmp, exist_ok=True)
         try:

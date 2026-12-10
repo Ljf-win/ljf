@@ -33,6 +33,7 @@ import numpy as np
 
 CANVAS_W, CANVAS_H = 1600, 1000
 FIG_W_IN, FIG_H_IN = 8.0, 5.0  # 1600x1000 px at 200 dpi
+PT = 200 / 72.0  # px per point at the export dpi: SVG px sizes / PT = mpl points
 
 ENTITY_FILL = {
     "gene": "#E69F00", "protein": "#56B4E9", "complex": "#CC79A7",
@@ -87,7 +88,9 @@ def draw_entity(ax, node, xy):
                            boxstyle="round,pad=0,rounding_size=8",
                            facecolor=st["fill"], edgecolor="k", lw=1.4, zorder=3)
     ax.add_patch(p)
-    ax.text(cx, cy, node.get("label", ""), ha="center", va="center", fontsize=11,
+    label = node.get("label", "")
+    fs_px = max(12, min(16, float(st["w"]) / max(1, len(label)) * 1.9))
+    ax.text(cx, cy, label, ha="center", va="center", fontsize=fs_px / PT,
             style="italic" if st["italic"] else "normal",
             family="DejaVu Sans", zorder=4)
 
@@ -125,7 +128,7 @@ def draw_relation(ax, edge, by_id, styles):
         ax.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle="-[", mutation_scale=16,
                                      color=color, lw=2.2, linestyle=ls, zorder=2,
                                      shrinkA=0, shrinkB=0))
-        ax.text((x0 + x1) / 2, (y0 + y1) / 2 + 12, "?", ha="center", fontsize=11,
+        ax.text((x0 + x1) / 2, (y0 + y1) / 2 + 12, "?", ha="center", fontsize=13 / PT,
                 style="italic", color=color, zorder=5)
     else:
         head = "-[" if sem == "transport" else "-|>"
@@ -134,13 +137,21 @@ def draw_relation(ax, edge, by_id, styles):
                                      shrinkA=0, shrinkB=0))
     label = edge.get("edge_label")
     if label:
-        ax.text((x0 + x1) / 2, (y0 + y1) / 2 + 12, label, ha="center", fontsize=9.5,
+        ax.text((x0 + x1) / 2, (y0 + y1) / 2 + 12, label, ha="center", fontsize=13 / PT,
                 style="italic", color="#333333", zorder=5)
 
 
 def render_mechanism(ax, model):
     by_id = {n["id"]: n for n in model.get("entities", [])}
     styles = {n["id"]: style_for(n) for n in model.get("entities", [])}
+    meta = model.get("meta", {})
+    # title block (mirrors the SVG layer-notes)
+    if meta.get("title"):
+        ax.text(CANVAS_W / 2, 26, str(meta["title"])[:140], fontsize=20 / PT,
+                fontweight="bold", color="#111111", ha="center", va="center", zorder=10)
+    if meta.get("note"):
+        ax.text(CANVAS_W / 2, 46, str(meta["note"])[:160], fontsize=12 / PT,
+                color="#555555", ha="center", va="center", zorder=10)
     for c in model.get("compartments", []):
         y0, y1 = float(c.get("band_y0", 0)), float(c.get("band_y1", 100))
         if y0 > y1:
@@ -148,7 +159,7 @@ def render_mechanism(ax, model):
         x0, x1 = float(c.get("band_x0", 0)), float(c.get("band_x1", CANVAS_W))
         ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="#F2F2F2",
                                edgecolor="#B0B0B0", lw=1.0, zorder=1))
-        ax.text(x0 + 10, y0 + 16, c.get("name", ""), fontsize=10, color="#444444",
+        ax.text(x0 + 10, y0 + 16, c.get("name", ""), fontsize=14 / PT, color="#444444",
                 va="center", zorder=5)
     for e in model.get("relations", []):
         draw_relation(ax, e, by_id, styles)
@@ -158,7 +169,7 @@ def render_mechanism(ax, model):
     lx, ly = 20, CANVAS_H - 230
     ax.add_patch(Rectangle((lx - 10, ly - 30), 430, 180, facecolor="white",
                            edgecolor="#999999", lw=1, alpha=0.92, zorder=6))
-    ax.text(lx, ly - 12, "Legend", fontsize=12, fontweight="bold", zorder=7)
+    ax.text(lx, ly - 12, "Legend", fontsize=15 / PT, fontweight="bold", zorder=7)
     seen = set()
     yy = ly
     for n in model.get("entities", []):
@@ -169,7 +180,7 @@ def render_mechanism(ax, model):
         seen.add(key)
         draw_entity(ax, {"type": t, "label": "", "width": 34, "height": 18,
                          "fill": styles[n["id"]]["fill"]}, (lx + 16, yy))
-        ax.text(lx + 40, yy, t.replace("_", " "), fontsize=10, va="center", zorder=7)
+        ax.text(lx + 40, yy, t.replace("_", " "), fontsize=13 / PT, va="center", zorder=7)
         yy += 26
     rx = lx + 210
     seenr = set()
@@ -193,8 +204,23 @@ def render_mechanism(ax, model):
                     "activate": "-|>", "recruit": "-|>", "convert": "-|>"}.get(sem, "-|>")
             ax.add_patch(FancyArrowPatch((rx, ry), (rx + 30, ry), arrowstyle=head,
                                          mutation_scale=12, color=color, lw=2.2, zorder=7))
-        ax.text(rx + 38, ry, sem, fontsize=10, va="center", zorder=7)
+        ax.text(rx + 38, ry, sem, fontsize=13 / PT, va="center", zorder=7)
         ry += 26
+    # source footnote (mirrors the SVG layer-notes)
+    cited = [str(s.get("path")) for s in (model.get("sources") or [])
+             if s.get("path")]
+    for e in model.get("entities", []) + model.get("relations", []):
+        loc = (e.get("evidence") or {}).get("locator")
+        if loc:
+            p = loc.split("#", 1)[0].strip()
+            if p and p not in cited:
+                cited.append(p)
+    if cited:
+        ax.text(CANVAS_W - 10, CANVAS_H - 10, "sources: " + "; ".join(cited[:8]),
+                fontsize=11 / PT, color="#777777", ha="right", va="center", zorder=10)
+    ax.text(10, CANVAS_H - 10, "Editable source: change any label and re-export. "
+            "Evidence: data-evid on every element; full content_map in result.json.",
+            fontsize=11 / PT, color="#777777", va="center", zorder=10)
 
 
 def render_chart(ax, model):
@@ -229,14 +255,33 @@ def render_chart(ax, model):
             ax.errorbar(xpos + (si - (len(series) - 1) / 2) * width, values,
                         yerr=errs, fmt="none", ecolor="black", capsize=3)
     ax.set_xticks(xpos)
-    ax.set_xticklabels(categories, rotation=0, ha="center", fontsize=10)
-    ax.set_xlabel(model.get("x_axis_label", ""), fontsize=11)
-    ax.set_ylabel(model.get("y_axis_label", ""), fontsize=11)
+    ax.set_xticklabels(categories, rotation=0, ha="center", fontsize=13 / PT)
+    ax.set_xlabel(model.get("x_axis_label", ""), fontsize=14 / PT)
+    ax.set_ylabel(model.get("y_axis_label", ""), fontsize=14 / PT)
     if model.get("y_min") is not None and model.get("y_max") is not None:
         ax.set_ylim(model["y_min"], model["y_max"])
-    ax.legend(fontsize=9, frameon=True)
+    ax.legend(fontsize=13 / PT, frameon=True)
     ax.grid(axis="y", linestyle="--", alpha=0.4)
-    ax.set_title(model.get("title", ""), fontsize=12)
+    ax.set_title(model.get("title", ""), fontsize=20 / PT)
+    # footnote strip (mirrors the chart SVG layer-notes)
+    fig = ax.figure
+    foot = []
+    if model.get("unit_note"):
+        foot.append("Unit: " + str(model["unit_note"]))
+    cited = []
+    for s in series:
+        for p in (s.get("point_evidence") or {}).values():
+            loc = p.get("locator")
+            if loc:
+                fpart = loc.split("#", 1)[0].strip()
+                if fpart and fpart not in cited:
+                    cited.append(fpart)
+    if cited:
+        foot.append("sources: " + "; ".join(cited[:8]))
+    if model.get("note"):
+        foot.append(str(model["note"])[:160])
+    if foot:
+        fig.text(0.5, 0.005, " | ".join(foot), ha="center", fontsize=11 / PT, color="#777777")
 
 
 def main():
@@ -259,6 +304,7 @@ def main():
     if figtype == "auto":
         figtype = "chart" if "chart_type" in model else "mechanism"
     fig, ax = plt.subplots(figsize=(FIG_W_IN, FIG_H_IN), dpi=args.dpi)
+    fig.subplots_adjust(left=0, right=1, bottom=0, top=1)  # data coords == pixels
     if figtype == "mechanism":
         ax.set_xlim(0, CANVAS_W)
         ax.set_ylim(0, CANVAS_H)

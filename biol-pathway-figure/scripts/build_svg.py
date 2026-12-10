@@ -216,7 +216,7 @@ def auto_layout(model):
     missing_bands = [c for c in comps
                      if c.get("band_y0") is None or c.get("band_y1") is None]
     if missing_bands:
-        top = 40
+        top = 64  # reserve y<64 for the figure title block
         available = 920 - top
         counts = {}
         for c in missing_bands:
@@ -456,11 +456,39 @@ def build(args):
             f'inferred / uncertain evidence</text></g>')
     svg_parts.append("</g>")
 
-    # ---- layer 5: notes ----------------------------------------------------------
+    # ---- layer 5: notes (title block, source footnote, usage note) ---------------
     svg_parts.append('<g id="layer-notes">')
-    note = esc(meta.get("note") or
-               "Editable source: change any label and re-export. Evidence: data-evid on every "
-               "element; full content_map in result.json.")
+    fig_title = meta.get("title")
+    if fig_title:
+        fig_title = fig_title[:140]
+        svg_parts.append(
+            f'<text id="fig-title" x="{CANVAS_W / 2:.0f}" y="26" text-anchor="middle" '
+            f'font-size="20" font-weight="bold" fill="#111111">{esc(fig_title)}</text>')
+    fig_note = meta.get("note")
+    if fig_note:
+        fig_note = fig_note[:160]
+        svg_parts.append(
+            f'<text id="fig-note" x="{CANVAS_W / 2:.0f}" y="46" text-anchor="middle" '
+            f'font-size="12" fill="#555555">{esc(fig_note)}</text>')
+    # source footnote: files actually cited by the evidence locators
+    cited = []
+    for c in (list(model.get("sources") or []) or []):
+        p = c.get("path")
+        if p and p not in cited:
+            cited.append(str(p))
+    for e in entities + relations:
+        loc = (e.get("evidence") or {}).get("locator")
+        if loc:
+            p = loc.split("#", 1)[0].strip()
+            if p and p not in cited:
+                cited.append(p)
+    if cited:
+        footnote = "sources: " + "; ".join(cited[:8])
+        svg_parts.append(
+            f'<text id="note-sources" x="{CANVAS_W - 10}" y="{CANVAS_H - 10}" '
+            f'text-anchor="end" font-size="11" fill="#777777">{esc(footnote[:240])}</text>')
+    note = ("Editable source: change any label and re-export. Evidence: data-evid on "
+            "every element; full content_map in result.json.")
     svg_parts.append(
         f'<text id="note-source" x="10" y="{CANVAS_H - 10}" font-size="11" fill="#777777">{note}</text>')
     svg_parts.append("</g>")

@@ -33,6 +33,8 @@ python3 scripts/ingest.py --input /input --output /app/output --work /app/work
 # 3. 建模：先生成骨架再填空（坐标可省略，构建器自动排版）
 python3 scripts/model_template.py --kind mechanism --out /app/work/figure_model.json
 python3 scripts/model_validate.py --model /app/work/figure_model.json
+# 3b. 逐字引用复核（quote 必须能在源文本中逐字找到）
+python3 scripts/evidence_check.py --model /app/work/figure_model.json --input /input --work /app/work
 # 4. 构建 + 导出
 python3 scripts/build_svg.py --model /app/work/figure_model.json --out /app/output/figure.svg
 python3 scripts/render_mpl.py --model /app/work/figure_model.json --outdir /app/output
@@ -85,13 +87,14 @@ python3 scripts/finalize.py --input /input --output /app/output --work /app/work
 - 空输入/坏 JSON/缺材料/超大文件：ingest 容错并记录（selftest 覆盖）。
 - 导出失败：渲染回退链（浏览器→matplotlib→仅 SVG+partial），每一步降级都
   写入 exceptions 与 export_artifact.pipeline。
-- 自查入口：`python3 scripts/selftest.py`（7 场景，全过 exit 0）与
+- 自查入口：`python3 scripts/selftest.py`（8 场景，全过 exit 0）与
   `python3 scripts/check.py`（SVG 解析/图层/证据覆盖/PNG 尺寸与非空白/
-  PDF 页数/图例一致性）。
+  PDF 页数/图例一致性）、`python3 scripts/evidence_check.py`
+  （quote 逐字复核，防止改写式引用）。
 
 ## 8. 维护信息
 
-- 版本：1.1.0（2026-12-09）。修改绘图语法时同步更新
+- 版本：1.2.0（2026-12-10）。修改绘图语法时同步更新
   references/drawing_grammar.md 与 scripts/build_svg.py 的映射表，二者必须一致。
 - 已知边界：matplotlib 孪生渲染与浏览器渲染存在字体度量的细微差异；
   PDF 文本层在无 pdftotext 的环境只做魔数校验。

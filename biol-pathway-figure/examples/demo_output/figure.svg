@@ -11,7 +11,7 @@
 <marker id="arrow-unknown" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="#555555" stroke-width="2" stroke-dasharray="2,2"/></marker>
 </defs>
 <g id="layer-compartments">
-<g id="comp-comp-ec" class="compartment" data-compartment="comp-ec"><rect x="0.0" y="40.0" width="1600.0" height="170.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="60.0" class="compartment-label" font-size="14" fill="#444444">Extracellular</text></g>
+<g id="comp-comp-ec" class="compartment" data-compartment="comp-ec"><rect x="0.0" y="64.0" width="1600.0" height="146.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="84.0" class="compartment-label" font-size="14" fill="#444444">Extracellular</text></g>
 <g id="comp-comp-pm" class="compartment" data-compartment="comp-pm"><rect x="0.0" y="210.0" width="1600.0" height="60.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="230.0" class="compartment-label" font-size="14" fill="#444444">Plasma membrane</text></g>
 <g id="comp-comp-cy" class="compartment" data-compartment="comp-cy"><rect x="0.0" y="270.0" width="1600.0" height="370.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="290.0" class="compartment-label" font-size="14" fill="#444444">Cytoplasm</text></g>
 <g id="comp-comp-nu" class="compartment" data-compartment="comp-nu"><rect x="0.0" y="640.0" width="1600.0" height="310.0" fill="#F2F2F2" stroke="#B0B0B0" stroke-width="1.2" rx="8"/><text x="12.0" y="660.0" class="compartment-label" font-size="14" fill="#444444">Nucleus</text></g>
@@ -55,6 +55,9 @@
 <g id="legend-rel-inhibit" class="legend-item"><line x1="242" y1="896" x2="270" y2="896" stroke="#D95F02" stroke-width="2.2" marker-end="url(#arrow-inhibit)"/><text x="280" y="900" font-size="13" fill="#222222">inhibits</text></g>
 </g>
 <g id="layer-notes">
-<text id="note-source" x="10" y="990" font-size="11" fill="#777777">Self-test example. Every locator points into examples/demo_input/materials/source1.md.</text>
+<text id="fig-title" x="800" y="26" text-anchor="middle" font-size="20" font-weight="bold" fill="#111111">BMP2 / SMAD signaling pathway (SYNTHETIC DEMO — not a formal case)</text>
+<text id="fig-note" x="800" y="46" text-anchor="middle" font-size="12" fill="#555555">Self-test example. Every locator points into examples/demo_input/materials/source1.md.</text>
+<text id="note-sources" x="1590" y="990" text-anchor="end" font-size="11" fill="#777777">sources: materials/source1.md</text>
+<text id="note-source" x="10" y="990" font-size="11" fill="#777777">Editable source: change any label and re-export. Evidence: data-evid on every element; full content_map in result.json.</text>
 </g>
 </svg>

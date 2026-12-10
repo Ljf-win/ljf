@@ -172,6 +172,21 @@ def build(args):
                      f'Unit: {esc(m["unit_note"])}</text>')
     parts.append("</g>")
     parts.append('<g id="layer-notes">')
+    title = m.get("title")
+    if title:
+        parts.append(f'<text id="fig-title" x="{W / 2:.0f}" y="30" text-anchor="middle" '
+                     f'font-size="20" font-weight="bold" fill="#111">{esc(title[:140])}</text>')
+    cited = []
+    for s in series:
+        for p in (s.get("point_evidence") or {}).values():
+            loc = p.get("locator")
+            if loc:
+                fpart = loc.split("#", 1)[0].strip()
+                if fpart and fpart not in cited:
+                    cited.append(fpart)
+    if cited:
+        parts.append(f'<text id="note-sources" x="{W - 10}" y="{H - 14}" text-anchor="end" '
+                     f'font-size="11" fill="#777">sources: {esc("; ".join(cited[:8]))}</text>')
     parts.append(f'<text id="note-source" x="10" y="{H - 14}" font-size="11" fill="#777">'
                  f'{esc(m.get("note", "Editable source; per-point data-evid in layer-data."))}</text>')
     parts.append("</g>")

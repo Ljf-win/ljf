@@ -12,3 +12,4 @@ competition case. Pass means the Skill pipeline behaves as documented.
 | bad-json | PASS | bad case.json tolerated (regex fallback), exit 0 |
 | missing-material | PASS | missing material/workorder detected and reported, exit 0 |
 | oversize-file | PASS | oversize file skipped and recorded, exit 0 |
+| bad-quote | PASS | bad-quote: paraphrased quote flagged; finalize degraded to partial (1 flagged) |

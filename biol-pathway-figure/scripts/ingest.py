@@ -83,6 +83,49 @@ def pdf_pages(path):
     return None
 
 
+def extract_pdf_text(path, work_dir):
+    """Extract the full text of one PDF into work/extracted/<name>.txt with
+    '===== PAGE n =====' markers. Saves the agent many per-page tool calls.
+    Returns (relpath_in_work, method) or (None, reason)."""
+    os.makedirs(work_dir, exist_ok=True)
+    out_path = os.path.join(work_dir, os.path.splitext(os.path.basename(path))[0] + ".txt")
+    rel = os.path.join("extracted", os.path.basename(out_path))
+    if shutil.which("pdftotext"):
+        try:
+            r = subprocess.run(["pdftotext", "-layout", path, "-"],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode == 0 and r.stdout.strip():
+                pages = r.stdout.split("\f")
+                while pages and not pages[-1].strip():
+                    pages.pop()  # trailing form feed artifact
+                with open(out_path, "w", encoding="utf-8") as f:
+                    for i, pg in enumerate(pages, 1):
+                        f.write(f"\n===== PAGE {i} =====\n")
+                        f.write(pg.strip())
+                        f.write("\n")
+                return rel, "pdftotext -layout"
+        except Exception:
+            pass
+    for mod_name in ("pypdf", "PyPDF2"):
+        try:
+            import importlib.util
+            if importlib.util.find_spec(mod_name):
+                mod = importlib.import_module(mod_name)
+                reader = mod.PdfReader(path)
+                with open(out_path, "w", encoding="utf-8") as f:
+                    for i, page in enumerate(reader.pages, 1):
+                        f.write(f"\n===== PAGE {i} =====\n")
+                        try:
+                            f.write(page.extract_text() or "")
+                        except Exception:
+                            pass
+                        f.write("\n")
+                return rel, mod_name
+        except Exception:
+            continue
+    return None, "no extractor available"
+
+
 def find_case_id(input_dir):
     case_path = os.path.join(input_dir, "case.json")
     if os.path.exists(case_path):
@@ -179,6 +222,27 @@ def main():
     if inventory["workorder"] is None:
         inventory["notes"].append("artifacts/figure-workorder.json not found; "
                                   "derive the work order from task.md alone.")
+
+    # extract full text of every PDF in one scripted pass (agent then reads
+    # work/extracted/*.txt in chunks instead of N per-page tool calls)
+    extracted_dir = os.path.join(args.work, "extracted")
+    for prof in inventory["files"]:
+        if prof.get("kind") == "pdf":
+            src = os.path.join(args.input, prof["path"])
+            rel, method = extract_pdf_text(src, extracted_dir)
+            if rel:
+                prof["extracted"] = rel
+                prof["extract_method"] = method
+                prof["extracted_chars"] = os.path.getsize(
+                    os.path.join(args.work, rel))
+            else:
+                inventory["notes"].append(
+                    f"no text extracted from {prof['path']} ({method}); "
+                    "probably scanned - use pdf-render-tool + OCR per page.")
+    inventory["extracted_dir"] = os.path.relpath(extracted_dir, args.work)
+    inventory["notes"].append(
+        "extracted text lives in work/extracted/; read it in ~1500-token "
+        "chunks with line offsets, keeping the PAGE markers as locator anchors.")
 
     out_inv = os.path.join(args.work, "inventory.json")
     with open(out_inv, "w", encoding="utf-8") as f:

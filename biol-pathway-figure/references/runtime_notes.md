@@ -18,11 +18,11 @@
 
 | phase | requests | actions | fallback on overrun |
 |---|---|---|---|
-| S0 ingest | ≤3 | run scripts/ingest.py; read case.json, task.md, workorder | proceed with what parsed |
-| S1 read sources | ≤12 | pdftotext pages / render needed figure pages / read data files | read only workorder-named sources |
+| S0 ingest | ≤3 | run scripts/ingest.py (scans /input, extracts ALL PDF text into work/extracted/*.txt with PAGE markers, writes partial result.json); read work/inventory.json | proceed with what parsed |
+| S1 read sources | ≤12 | read work/extracted/*.txt in ~1500-token offset chunks (page anchors from PAGE markers); render only needed figure pages / scanned pages; read data files | read only workorder-named sources |
 | S2 model | ≤14 | scaffold with model_template.py; fill figure/chart model with locator+quote; model_validate until clean | keep partial model; mark gaps as exceptions |
 | S3 build | ≤5 | build_svg / build_chart_svg (coordinates optional: auto-layout); render PNG/PDF | matplotlib fallback always |
-| S4 inspect+fix | ≤8 | view PNG; fix model; re-render (≤2 rounds) | accept last render; note defects |
+| S4 inspect+fix | ≤8 | view PNG; evidence_check.py verifies quotes verbatim; fix model; re-render (≤2 rounds) | accept last render; note defects |
 | S5 finalize | ≤6 | check.py; edit_record.json; finalize.py assembles result.json | finalize with status=partial before budget ends |
 
 Reserve ≥5 requests and the last 60 s for writing result.json and listing

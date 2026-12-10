@@ -144,7 +144,25 @@ def main():
     args = ap.parse_args()
 
     fields = contract_fields(args.input)
-    model = read_json(args.model)
+    if os.path.exists(args.model):
+        model = read_json(args.model)
+    else:
+        # budget ran out before modeling: still close with a legal result
+        model = {}
+        exceptions = [{"type": "budget_overrun", "item": "model",
+                       "detail": f"model file not found: {args.model}",
+                       "handled_by": "partial result, model absent"}]
+        status = "partial"
+        cid = case_id_of(args.input)
+        result = {}
+        for k in fields:
+            result[k] = (cid if k == "case_id" else status if k == "status"
+                         else [] if k in LIST_FIELDS else {})
+        out_path = os.path.join(args.output, "result.json")
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=1)
+        print(f"result.json written without model (budget overrun): {out_path}")
+        return 0
     cid = case_id_of(args.input)
 
     checks = []
@@ -152,6 +170,16 @@ def main():
     if os.path.exists(report_path):
         report = read_json(report_path)
         checks = report.get("checks", [])
+    evid_path = os.path.join(args.work, "evidence_report.json")
+    if os.path.exists(evid_path):
+        evid = read_json(evid_path)
+        n = len(evid)
+        bad = [e for e in evid if e.get("status") not in ("verified", "no_quote")]
+        checks.append({
+            "id": "CC-evidence-verbatim", "check": "quote_verbatim_in_source",
+            "status": "pass" if not bad else "fail",
+            "detail": (f"{n - len(bad)}/{n} quotes verified verbatim against the "
+                       f"source text" + (f"; failing: {len(bad)}" if bad else ""))})
     fails = [c for c in checks if c.get("status") == "fail"]
 
     exceptions = []
@@ -171,6 +199,16 @@ def main():
                 "edit_record": args.edit_record,
                 "notes": "layered editable SVG; every element carries id and "
                          "data-evid (locator|verbatim quote); labels are <text>"}
+    svg_full = os.path.join(args.output, args.svg)
+    if os.path.exists(svg_full):
+        try:
+            import xml.etree.ElementTree as ET
+            root = ET.parse(svg_full).getroot()
+            layers = [el.attrib["id"] for el in root.iter()
+                      if "id" in el.attrib and el.attrib["id"].startswith("layer-")]
+            editable["layers"] = layers
+        except Exception:
+            pass
     export_artifact = []
     for path in (args.png, args.pdf):
         full = os.path.join(args.output, path)
