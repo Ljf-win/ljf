@@ -48,7 +48,19 @@ test -n "$SKILL_DIR" || { echo "Skill scripts not found"; exit 2; }
 | P4 双重复核 | 机械校验 + 对照原材料语义复核 + 查看真实预览 | check_report、修改记录 |
 | P5 合同交付 | 核对 result.json 合同字段、哈希、来源、状态、版本、限制和复跑命令 | `/app/output/result.json` |
 
-### P0：发现（1–2 次请求）
+### P0：发现（1 次请求）
+
+先运行自动盘点，禁止把示例中的 `actual.pdf` 当作真实文件名：
+
+```bash
+python3 "$SKILL_DIR/scripts/discover.py" \
+  --case /input/case.json --task /input/task.md --input-dir /input \
+  --out-dir /app/work/discovery
+```
+
+读取 `/app/work/discovery/inventory.json`：其中含真实 `case_id`、合同字段、文件大小与
+SHA256、PDF 全文提取路径、任务指定图号所在页及真实页图、CSV 列名/行数、SVG ID。
+工具缺失或提取失败会如实写入状态。
 
 1. 解析 `case.json`，记录真实 `case_id`、材料路径、`output_contract` 原字段名。合同缺失时明确记录，不自行发明必需字段。
 2. 阅读 `task.md`，判定：
@@ -59,21 +71,19 @@ test -n "$SKILL_DIR" || { echo "Skill scripts not found"; exit 2; }
 3. 列出实际文件、大小、类型。存在多个材料时按任务指定优先级，不根据“biological”“figure03”等标签补造内容。
 4. 立即确定输出 basename；任务未指定时用 `graphical_abstract`。
 
-### P1：阅读与定位（2–5 次请求）
+### P1：阅读与定位（2–4 次请求）
 
-PDF：
+优先读取 `discovery/inventory.json` 已定位的真实文本和页图。需要补页时，把下列命令中的
+路径和 N 换成实际值，不能照抄占位符：
 
 ```bash
-pdftotext -layout /input/actual.pdf /app/work/actual.txt
-pdfinfo /input/actual.pdf
-# 对目标任务页使用真实页码 N
-pdftotext -f N -l N -layout /input/actual.pdf /app/work/page-N.txt
-pdftoppm -f N -l N -png -r 160 -singlefile /input/actual.pdf /app/work/page-N
+pdftotext -f N -l N -layout /input/真实文件.pdf /app/work/page-N.txt
+pdftoppm -f N -l N -png -r 160 -singlefile /input/真实文件.pdf /app/work/page-N
 ```
 
 - 指定 `figure03` 或类似目标时，先定位图注与图页，再读该图对应的 Results/Methods。查看真实页面图，记录每个可见实体、区室、箭头、抑制符号、分组色和数值标签。
 - 生物机制以原始论文图和正文为主：细胞膜/区室只按证据绘制，激活、抑制、结合、转运不可混用；图注中的条件与限定不能因压缩而丢失。
-- **quote 必须逐字复制**自 `pdftotext` 输出或数据文件实际文本，不凭记忆改写。校验器会把实体/关系/narrative 的 quote 回查被引用文件，逐字对不上会直接 FAIL（允许忽略空格与标点差异）。
+- **quote 必须逐字复制**自 `pdftotext` 输出或数据文件实际文本，不凭记忆改写。校验器会把实体/关系/narrative 的 quote 回查被引用文件，逐字对不上会直接 FAIL（允许忽略空格与标点差异）。仅能从原图看到的图元或箭头不写虚构 quote，改用 `mode=figure`、真实 `figure`、`page` 和 `observation`（所见元素的客观描述）。
 - 无法读图或 OCR 不可靠时，只使用可确认文字证据并登记视觉限制；不得猜测原图细节。
 - CSV/TSV 读取真实列名、单位、全部目标行，计算文件 SHA256。正文数值与数据文件冲突时按任务指定事实源处理并记录冲突。
 - 编辑任务解析真实 SVG XML，确认目标 ID、文本节点和待改属性，不先重建整张图。
@@ -88,13 +98,20 @@ pdftoppm -f N -l N -png -r 160 -singlefile /input/actual.pdf /app/work/page-N
 
 ### P2：编写 plan.json（1–2 次请求）
 
-严格按 `references/plan-schema.md` 写入，内容只取自 facts.md。**几何可以省略**：
-`rect`、`waypoints` 和图表 `values` 由 `layout.py` 确定性补齐；只有需要表达精确空间
-关系时才写显式坐标。图面预算：实体 ≤12、关系 ≤14、文本摘录 ≤60 字、图表系列
-≤4；超出预算的先删非主线内容，不靠缩小字号。一次写完整 plan.json，避免分多次
-响应拼接导致 JSON 截断。
+严格按 `references/plan-schema.md` 写入，内容只取自 facts.md。几何规则按操作类型区分：
 
-- `narrative` 四要素各自有来源；结论保留研究条件、对象和适用范围。
+- `create`：可省略 `rect`/`waypoints`，由 `layout.py` 确定性补齐；结果面板自动加宽，
+  面板底部显示四要素正文，图表与实体分区，连线避开中间实体。
+- `redraw`：**必须依据真实页图写显式 `rect` 和必要的 `waypoints`**，保留原图可见
+  拓扑、相对位置、层级与阅读方向；不得用四等分自动布局替代原机制结构。四要素是
+  辅助摘要，不得覆盖原图的科学空间关系。坐标只需忠实表达相对布局，不从图上目测
+  补造精确数值。
+- `source_edit`：不重排原图，只写编辑操作及必要的证据计划。
+
+图面预算：实体 ≤12、关系 ≤14、文本摘录 ≤60 字、图表系列 ≤4；超出预算的先删非主线
+内容，不靠缩小字号。一次写完整 plan.json，避免分多次响应拼接导致 JSON 截断。
+
+- `narrative` 四要素各自有来源；结论保留研究条件、对象和适用范围。布局器会自动把四要素正文写入对应面板（`narrative-*` 文本），不要再添加重复文本。
 - `panels` 默认按 question→method→results→conclusion 排列。结果区放最强证据，方法区只保留理解主线所需步骤。
 - `entities`/`relations` 名称照材料术语；一个实体一个稳定 ID；关系逐条核对方向。
   生物机制图：膜/区室按证据用 `cell` 形状与膜内实体表达，激活=箭头、抑制=抑制符号、

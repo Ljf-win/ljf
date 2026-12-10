@@ -650,7 +650,9 @@ class Renderer:
             else:
                 width = max(20, 2 * min(x, self.w - x) - 16)
             left = x - width / 2 if align == 'center' else x - width if align == 'right' else x
-            height = max(12, self.h - y - 8)
+            height = float(t.get('height', max(12, self.h - y - 8)))
+            if height <= 0:
+                raise PlanError(f'text {t["id"]}: height must be positive')
             self.layers['labels'].append(self.text(role, t['id'], t.get('content', ''), left, y, width, height, size, MIN_FONT['text'], align, t.get('color', color), weight, 'top', f'data-role="{xml(role)}"' + source_attr(t)))
             est_h = min(height, len(wrap_text(t.get('content', ''), width, float(size))) * float(size) * 1.22)
             self.known_rect[t['id']] = (left, y, width, est_h)

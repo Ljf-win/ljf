@@ -292,9 +292,12 @@ def check_plan(plan, r):
 			F(f"text {tid}: unsupported role")
 		if not isinstance(align, str) or align not in {"left", "center", "right"}:
 			F(f"text {tid}: unsupported alignment")
-		for key in ("font_size", "width"):
+		for key in ("font_size", "width", "height"):
 			if key in text and (not is_num(text[key]) or dec(text[key]) <= 0):
 				F(f"text {tid}: {key} must be positive and finite")
+		if canvas and "height" in text and is_num(text.get("height")) and dec(text["height"]) > 0 and \
+				isinstance(xy, list) and len(xy) == 2 and is_num(xy[1]) and dec(xy[1]) + dec(text["height"]) > canvas[1]:
+			F(f"text {tid}: explicit height extends below the canvas")
 		if canvas and "width" in text and is_num(text.get("width")) and dec(text["width"]) > 0 and \
 				isinstance(xy, list) and len(xy) == 2 and all(is_num(v) for v in xy):
 			x, width = dec(xy[0]), dec(text["width"])
@@ -426,10 +429,15 @@ def check_evidence(plan, pp, out_dir, r):
 		if quote_policy_value in ("fail", "warn"):
 			quote = source.get("quote")
 			ok = isinstance(quote, str) and 4 <= len(quote.strip()) <= 500
-			if not ok:
+			visual_figure = source.get("mode") == "figure" and bool(source.get("figure")) and source.get("page") is not None
+			if visual_figure and not (isinstance(quote, str) and quote.strip()):
+				observation = source.get("observation")
+				if not isinstance(observation, str) or not 4 <= len(observation.strip()) <= 500:
+					problems.append("figure-only evidence needs source.observation (4–500 characters), plus figure and page; do not invent a text quote")
+			elif not ok:
 				message = "a short source.quote of 4–500 characters is recommended for text-derived science"
 				if quote_policy_value == "fail":
-					problems.append("a short source.quote of 4–500 characters is required for text-derived science")
+					problems.append("a short source.quote of 4–500 characters is required for text-derived science; for figure-only evidence use mode=figure, figure, page and observation")
 				else:
 					W(f"{owner}: " + message)
 			elif isinstance(raw_file, str) and raw_file.strip():

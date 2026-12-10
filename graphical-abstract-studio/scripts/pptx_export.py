@@ -181,9 +181,11 @@ def source_parts(source):
             val = " ".join(clean_text(source[key], f"source.{key}").split())
             locators.append(f"{key}={val}")
     quote = " ".join(clean_text(source.get("quote", ""), "source.quote").split())
-    if len(quote) > 300:
-        quote = quote[:297].rstrip() + "..."
-    return file, "; ".join(locators), quote
+    observation = " ".join(clean_text(source.get("observation", ""), "source.observation").split())
+    evidence = f"quote={quote}" if quote else f"observation={observation}" if observation else ""
+    if len(evidence) > 300:
+        evidence = evidence[:297].rstrip() + "..."
+    return file, "; ".join(locators), evidence
 
 
 def evidence_line(element_id, source):
@@ -477,7 +479,9 @@ class Deck:
             raise PlanError(f"text {tid}.width must be positive")
         left = x if align == "left" else x - width / 2 if align == "center" else x - width
         lines = content.replace("\r", "").count("\n") + 1
-        height = max(fs * Decimal("1.35") * lines + 6, fs * Decimal("1.5"))
+        height = dec(item.get("height", max(fs * Decimal("1.35") * lines + 6, fs * Decimal("1.5"))))
+        if height <= 0:
+            raise PlanError(f"text {tid}.height must be positive")
         self.textbox(f"text:{tid}", [left, y, width, height], content, fs,
                      item.get("color", "0F172A"), role in ("title", "takeaway"), align)
 
@@ -757,7 +761,12 @@ def _slice_panel(plan, panel):
     for t in plan.get("texts", []):
         x, y = (float(v) for v in t["xy"])
         if px <= x <= px + pw and py <= y <= py + ph:
-            base["texts"].append(dict(t, xy=tpt(t["xy"])))
+            adjusted = dict(t, xy=tpt(t["xy"]))
+            if "width" in adjusted:
+                adjusted["width"] = round(float(adjusted["width"]) * scale, 2)
+            if "height" in adjusted:
+                adjusted["height"] = round(float(adjusted["height"]) * scale, 2)
+            base["texts"].append(adjusted)
     for c in plan.get("charts", []):
         cx, cy, cw, ch = _nums(c["rect"])
         if px <= cx + cw / 2 <= px + pw and py <= cy + ch / 2 <= py + ph:

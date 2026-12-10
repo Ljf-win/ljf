@@ -95,7 +95,8 @@ def scientific_sources(plan):
                 rows.append({"element_id": item.get("id"), "element_type": collection,
                              "file": source.get("file"), "page": source.get("page"),
                              "section": source.get("section"), "figure": source.get("figure"),
-                             "record": source.get("record"),
+                             "record": source.get("record"), "mode": source.get("mode"),
+                             "observation": (source.get("observation") or "")[:240] or None,
                              "quote": (source.get("quote") or "")[:240] or None})
     narrative = plan.get("narrative", {})
     if isinstance(narrative, dict):
@@ -105,7 +106,8 @@ def scientific_sources(plan):
                 rows.append({"element_id": "narrative:" + key, "element_type": "narrative",
                              "file": source.get("file"), "page": source.get("page"),
                              "section": source.get("section"), "figure": source.get("figure"),
-                             "record": source.get("record"),
+                             "record": source.get("record"), "mode": source.get("mode"),
+                             "observation": (source.get("observation") or "")[:240] or None,
                              "quote": (source.get("quote") or "")[:240] or None})
     return rows
 

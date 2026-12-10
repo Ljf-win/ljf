@@ -7,7 +7,7 @@
 | `graphical_abstract.svg` | 8 个命名图层、可编辑文字和矢量图元 | XML 解析；无内嵌位图；稳定 ID |
 | `graphical_abstract.png` | 从上述 SVG 实际渲染的预览，默认 300 dpi | PNG 文件头、实际像素尺寸、SHA256 |
 | `graphical_abstract.pdf` | 从同一 SVG 实际导出的单页 PDF | 页数、页面尺寸、可用时 `pdffonts` |
-| `graphical_abstract.pptx` | 一页可编辑学术 PPT；原生形状、连接线和图表图元 | ZIP/XML、原生形状数、真实渲染预览 |
+| `graphical_abstract.pptx` | 可编辑学术 PPT；deck 模式含总览、面板和图表页，原生形状、连接线和图表图元 | ZIP/XML、原生形状数、真实渲染预览 |
 | `speaker_notes.md` | 与 PPT 备注一致的讲稿和逐元素证据映射 | 元素 ID、文件、页/节/图/记录、短引文 |
 | `slides.pdf` / `slides.png` | 由 LibreOffice 实际打开 PPTX 后导出的预览 | 实际文件和校验器检查 |
 | `plan.json` | 结构化科学内容与布局事实源 | 逐字段 schema、来源、CSV 核对 |
