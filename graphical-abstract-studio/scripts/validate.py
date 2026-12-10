@@ -363,6 +363,40 @@ def check_plan(plan, r):
 				find_nonfinite(child, f"{path}[{index}]")
 	find_nonfinite(plan, "plan")
 	r.measured["plan_counts"] = {name: len(colls[name]) for name in (*COLLECTIONS, "legend", "uncertainty")}
+_TEXT_CACHE = {}
+def _normalize(text):
+	if not isinstance(text, str):
+		return ""
+	return "".join(text.lower().split()).replace("\u00ad", "").replace("\u2011", "-")
+def _compact(text):
+	"""Whitespace- and punctuation-stripped, lowercased text for tolerant matching."""
+	if not isinstance(text, str):
+		return ""
+	return "".join(ch for ch in text.lower() if ch.isalnum())
+def extract_text_cached(path):
+	"""Extract readable text from a source file (pdftotext for PDFs). Cached per path."""
+	path = str(path)
+	if path in _TEXT_CACHE:
+		return _TEXT_CACHE[path]
+	result = None
+	lower = path.lower()
+	try:
+		if lower.endswith(".pdf"):
+			import subprocess
+			import shutil as _shutil
+			if _shutil.which("pdftotext"):
+				completed = subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, timeout=120)
+				if completed.returncode == 0:
+					result = _normalize(completed.stdout)
+		elif lower.endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".gif")):
+			result = None
+		else:
+			result = _normalize(Path(path).read_text(encoding="utf-8", errors="ignore"))
+	except (OSError, UnicodeError):
+		result = None
+	_TEXT_CACHE[path] = result
+	return result
+
 def check_evidence(plan, pp, out_dir, r):
 	F = lambda m: r.fail("evidence", m)
 	W = lambda m: r.warn("evidence", m)
@@ -398,6 +432,21 @@ def check_evidence(plan, pp, out_dir, r):
 					problems.append("a short source.quote of 4–500 characters is required for text-derived science")
 				else:
 					W(f"{owner}: " + message)
+			elif isinstance(raw_file, str) and raw_file.strip():
+				actual2 = existing_file(raw_file, bases)
+				if actual2 is not None:
+					extracted = extract_text_cached(actual2)
+					if extracted is not None:
+						norm = _normalize(quote)
+						compact = _compact(quote)
+						file_compact = _compact(extracted)
+						found = (norm and (norm in extracted or norm[:12] in extracted)) or \
+							(compact and (compact in file_compact or compact[:12] in file_compact))
+						if not found:
+							if quote_policy_value == "fail":
+								problems.append("source.quote is not verbatim in the cited file (copy quotes from actual pdftotext/file text)")
+							else:
+								W(f"{owner}: source.quote not found verbatim in the cited file")
 		if problems:
 			F(f"{owner}: " + "; ".join(problems))
 	for collection, ident, item in scientific_elements(plan):

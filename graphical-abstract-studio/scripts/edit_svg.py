@@ -263,6 +263,8 @@ def main(argv=None):
             affected_containers.add(root.get("id"))
         out_dir.mkdir(parents=True, exist_ok=True)
         destination = out_dir / f"{args.basename}.svg"
+        if destination == source_path:
+            raise EditError("source SVG and destination must be different files (the original must stay readable for hash verification)")
         tree = ET.ElementTree(root)
         ET.indent(tree, space="  ")
         tree.write(destination, encoding="utf-8", xml_declaration=True, short_empty_elements=True)
