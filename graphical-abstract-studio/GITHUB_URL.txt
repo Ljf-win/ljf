@@ -1,2 +1,2 @@
-https://github.com/Ljf-win/ljf/tree/ljf/graphical-abstract-studio
+https://github.com/Ljf-win/ljf/tree/graphical-abstract-studio-v6/graphical-abstract-studio
 SKILL.md

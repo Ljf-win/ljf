@@ -31,6 +31,12 @@ def num(v):
     return float(v)
 
 
+def json_number(value):
+    if isinstance(value, Decimal):
+        return float(value)
+    raise TypeError(f"not JSON serializable: {type(value).__name__}")
+
+
 def load_plan(path):
     try:
         raw = Path(path).read_bytes()
@@ -453,12 +459,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--paths-only", action="store_true",
+                        help="only absolutize source/CSV paths; preserve geometry, texts and all scientific content")
     args = parser.parse_args(argv)
     try:
         plan, raw = load_plan(args.plan)
         bases = [Path(args.plan).resolve().parent, Path.cwd()]
-        filled = fill_geometry(plan, bases)
-        payload = json.dumps(filled, ensure_ascii=False, indent=2) + "\n"
+        if args.paths_only:
+            absolutize_sources(plan, bases)
+            filled = plan
+        else:
+            filled = fill_geometry(plan, bases)
+        payload = json.dumps(filled, ensure_ascii=False, indent=2, default=json_number) + "\n"
         Path(args.out).write_text(payload, encoding="utf-8")
         print(json.dumps({"plan": args.out, "bytes": len(payload),
                           "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),

@@ -64,10 +64,14 @@ pdftoppm -png -r 150 -singlefile \
 仅对已有 SVG 使用：
 
 ```bash
-python3 "$SKILL_DIR/scripts/edit_svg.py" /input/original.svg \
-  /app/work/edit_operations.json --plan /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract --dpi 300
+python3 "$SKILL_DIR/scripts/run_all.py" /app/work/plan.json \
+  --out-dir /app/output --case /input/case.json --basename graphical_abstract --dpi 300 \
+  --edit-source /input/original.svg --edit-operations /app/work/edit_operations.json
 ```
+
+该入口依次调用 `edit_svg.py`、`validate.py --edit-report` 和 `finalize.py`，所以编辑案例
+同样得到真实预览与完整 `result.json`。需要单独调试底层操作时，可直接运行
+`edit_svg.py SOURCE OPERATIONS --plan PLAN --out-dir OUT --basename NAME --dpi 300`。
 
 操作文件含非空 `operations`，支持 `set_text`、`set_attribute`、`set_style`、`remove`。每项有目标 `id` 和科学 `source`。同一 ID 只操作一次；不允许改 ID 或 xmlns；含 tspan 的文字会在目标 text 内合并为单一可编辑文本节点，并计入该目标子树的变更。示例见 `examples/edit_operations.json`。
 

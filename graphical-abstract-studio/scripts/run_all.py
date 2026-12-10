@@ -75,6 +75,8 @@ def main(argv=None):
     parser.add_argument("--dpi", type=int, default=300)
     parser.add_argument("--mode", choices=("single", "deck"), default="deck")
     parser.add_argument("--change-log")
+    parser.add_argument("--edit-source", help="existing SVG for source-preserving edit; bypasses redraw and PPTX")
+    parser.add_argument("--edit-operations", help="JSON operations file; required with --edit-source")
     parser.add_argument("--task-summary", default="Source-bound editable graphical abstract and rendered previews")
     args = parser.parse_args(argv)
     out_dir = args.out_dir.resolve()
@@ -84,37 +86,57 @@ def main(argv=None):
     try:
         if not re.fullmatch(r"[A-Za-z0-9._-]+", args.basename):
             raise ValueError("invalid --basename")
-        # 1. layout
+        editing = bool(args.edit_source)
+        if editing != bool(args.edit_operations):
+            raise ValueError("--edit-source and --edit-operations must be supplied together")
         layout_plan = out_dir / "plan.json"
-        completed = run([sys.executable, str(SCRIPTS / "layout.py"), str(plan),
-                         "--out", str(layout_plan)])
-        if completed.returncode != 0:
-            raise RuntimeError(f"layout.py failed: {completed.stderr.strip()}")
-        report["steps"]["layout"] = parse_json(completed.stdout, {"status": "ok"})
-        # 2. render
-        completed = run([sys.executable, str(SCRIPTS / "render.py"), str(layout_plan),
-                         "--out-dir", str(out_dir), "--basename", args.basename,
-                         "--dpi", str(args.dpi)])
-        if completed.returncode != 0:
-            raise RuntimeError(f"render.py failed: {completed.stderr.strip()}")
-        report["steps"]["render"] = {"status": "ok"}
-        # 3. pptx + notes
-        pptx_path = out_dir / f"{args.basename}.pptx"
-        completed = run([sys.executable, str(SCRIPTS / "pptx_export.py"), str(layout_plan),
-                         "--out", str(pptx_path), "--notes", str(out_dir / "speaker_notes.md"),
-                         "--mode", args.mode])
-        if completed.returncode != 0:
-            raise RuntimeError(f"pptx_export.py failed: {completed.stderr.strip()}")
-        report["steps"]["pptx"] = parse_json(completed.stdout, {"status": "ok"})
-        # 4. real PPTX previews
-        slides_pdf, slides_png = make_previews(pptx_path, out_dir)
-        report["steps"]["pptx_preview"] = {"pdf": bool(slides_pdf), "png": bool(slides_png)}
-        # 5. validate
-        cmd = [sys.executable, str(SCRIPTS / "validate.py"), str(layout_plan),
-               "--out-dir", str(out_dir), "--basename", args.basename,
-               "--determinism", "--pptx", str(pptx_path)]
-        if slides_pdf and slides_png:
-            cmd += ["--pptx-preview", str(slides_pdf), str(slides_png)]
+        if editing:
+            # Edit mode preserves geometry/text/science; only source paths become absolute.
+            completed = run([sys.executable, str(SCRIPTS / "layout.py"), str(plan),
+                             "--out", str(layout_plan), "--paths-only"])
+            if completed.returncode != 0:
+                raise RuntimeError(f"layout.py --paths-only failed: {completed.stderr.strip()}")
+            completed = run([sys.executable, str(SCRIPTS / "edit_svg.py"),
+                             str(Path(args.edit_source).resolve()), str(Path(args.edit_operations).resolve()),
+                             "--plan", str(layout_plan), "--out-dir", str(out_dir),
+                             "--basename", args.basename, "--dpi", str(args.dpi)])
+            if completed.returncode != 0:
+                raise RuntimeError(f"edit_svg.py failed: {completed.stderr.strip()}")
+            report["steps"]["source_edit"] = parse_json(completed.stdout, {"status": "ok"})
+            cmd = [sys.executable, str(SCRIPTS / "validate.py"), str(layout_plan),
+                   "--out-dir", str(out_dir), "--basename", args.basename,
+                   "--edit-report", str(out_dir / "source_edit_report.json")]
+        else:
+            # 1. deterministic layout and real CSV values
+            completed = run([sys.executable, str(SCRIPTS / "layout.py"), str(plan),
+                             "--out", str(layout_plan)])
+            if completed.returncode != 0:
+                raise RuntimeError(f"layout.py failed: {completed.stderr.strip()}")
+            report["steps"]["layout"] = parse_json(completed.stdout, {"status": "ok"})
+            # 2. render SVG + real PNG/PDF
+            completed = run([sys.executable, str(SCRIPTS / "render.py"), str(layout_plan),
+                             "--out-dir", str(out_dir), "--basename", args.basename,
+                             "--dpi", str(args.dpi)])
+            if completed.returncode != 0:
+                raise RuntimeError(f"render.py failed: {completed.stderr.strip()}")
+            report["steps"]["render"] = {"status": "ok"}
+            # 3. editable PPTX + notes
+            pptx_path = out_dir / f"{args.basename}.pptx"
+            completed = run([sys.executable, str(SCRIPTS / "pptx_export.py"), str(layout_plan),
+                             "--out", str(pptx_path), "--notes", str(out_dir / "speaker_notes.md"),
+                             "--mode", args.mode])
+            if completed.returncode != 0:
+                raise RuntimeError(f"pptx_export.py failed: {completed.stderr.strip()}")
+            report["steps"]["pptx"] = parse_json(completed.stdout, {"status": "ok"})
+            # 4. real PPTX previews
+            slides_pdf, slides_png = make_previews(pptx_path, out_dir)
+            report["steps"]["pptx_preview"] = {"pdf": bool(slides_pdf), "png": bool(slides_png)}
+            cmd = [sys.executable, str(SCRIPTS / "validate.py"), str(layout_plan),
+                   "--out-dir", str(out_dir), "--basename", args.basename,
+                   "--determinism", "--pptx", str(pptx_path)]
+            if slides_pdf and slides_png:
+                cmd += ["--pptx-preview", str(slides_pdf), str(slides_png)]
+        # 5. validate either the redraw or the actual source-preserving edit
         completed = run(cmd, timeout=420)
         check = parse_json(completed.stdout, {})
         report["steps"]["validate"] = {"exit": completed.returncode,
@@ -129,7 +151,7 @@ def main(argv=None):
                    "--case", str(Path(args.case).resolve()),
                    "--plan", str(layout_plan), "--out-dir", str(out_dir),
                    "--basename", args.basename, "--status", status,
-                   "--task-summary", args.task_summary]
+                   "--mode", args.mode, "--task-summary", args.task_summary]
             if args.change_log and Path(args.change_log).is_file():
                 cmd += ["--change-log", args.change_log]
             completed = run(cmd, timeout=120)

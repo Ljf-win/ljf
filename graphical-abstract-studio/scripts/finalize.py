@@ -10,7 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
-SKILL_VERSION = "1.0.0"
+SKILL_VERSION = "1.1.0"
 
 
 def read_json(path, default=None, required=False):
@@ -162,6 +162,7 @@ def main(argv=None):
     parser.add_argument("--plan", required=True)
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--basename", default="graphical_abstract")
+    parser.add_argument("--mode", choices=("single", "deck"), default="deck")
     parser.add_argument("--status", choices=("success", "partial", "failed"), default="success")
     parser.add_argument("--task-summary", default="Source-bound editable graphical abstract and rendered previews")
     parser.add_argument("--limits", action="append", default=[])
@@ -249,9 +250,10 @@ def main(argv=None):
                          "source_files": sorted({row["file"] for row in scientific_sources(plan) if row.get("file")})},
             "limits": limits or None,
             "reproduce": [
-                f"python3 /skills/weekly-skill/scripts/render.py /app/output/plan.json --out-dir /app/output --basename {args.basename} --dpi 300",
-                f"python3 /skills/weekly-skill/scripts/pptx_export.py /app/output/plan.json --out /app/output/{args.basename}.pptx --notes /app/output/speaker_notes.md",
-                f"python3 /skills/weekly-skill/scripts/validate.py /app/output/plan.json --out-dir /app/output --basename {args.basename} --determinism",
+                (f"python3 /skills/weekly-skill/scripts/run_all.py /app/output/plan.json "
+                 f"--out-dir /app/output --case {str(Path(args.case).resolve())} --basename {args.basename} --dpi 300 "
+                 + (f"--edit-source {edit.get('source', {}).get('path')} --edit-operations /app/work/edit_operations.json"
+                    if edit else f"--mode {args.mode}")),
             ],
         }
         for specification in args.field:

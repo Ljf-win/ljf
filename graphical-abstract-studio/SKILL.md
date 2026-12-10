@@ -152,25 +152,22 @@ python3 "$SKILL_DIR/scripts/render.py" /app/output/plan.json --out-dir /app/outp
 来源保持编辑：
 
 ```bash
-python3 "$SKILL_DIR/scripts/edit_svg.py" /input/original.svg \
-  /app/work/edit_operations.json --plan /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract --dpi 300
+python3 "$SKILL_DIR/scripts/run_all.py" /app/work/plan.json \
+  --out-dir /app/output --case /input/case.json --basename graphical_abstract --dpi 300 \
+  --edit-source /input/original.svg --edit-operations /app/work/edit_operations.json \
+  --change-log /app/work/change_log.jsonl
 ```
 
-此路径不再运行 `render.py` 覆盖 SVG。操作规范和限制见导出文档。计划若只覆盖局部编辑，不生成看似完整的 PPT；在 limits 说明。
+此路径不运行 `layout.py`/`render.py`，不改动原计划或重画 SVG；依次完成来源保持编辑、
+真实 PNG/PDF、未定向 ID 哈希校验和 `result.json`。操作规范见导出文档。计划若只覆盖
+局部编辑，不生成看似完整的 PPT；在 limits 说明。
 
 ### P4：机械与语义复核（2–4 次请求）
 
-新建/重绘的机械校验已在 P3 内完成；本阶段先读 `check_report.json`，非 PASS 时按
-具体失败项修 `plan.json` 后重跑 P3（最多两轮集中修复，未解决项降级而非隐藏）。
-
-编辑模式用单独校验命令（P3 已执行编辑）追加 `--edit-report`，去掉 `--determinism`：
-
-```bash
-python3 "$SKILL_DIR/scripts/validate.py" /app/work/plan.json \
-  --out-dir /app/output --basename graphical_abstract \
-  --edit-report /app/output/source_edit_report.json
-```
+新建、重绘和来源保持编辑的机械校验均已在 P3 内完成；本阶段先读
+`check_report.json`。非 PASS 时按具体失败项修 `plan.json` 或 `edit_operations.json`
+后重跑同一 P3 命令（最多两轮集中修复，未解决项降级而非隐藏）。编辑模式的通过依据
+是真实 `source_edit_report.json` 的未定向 ID 哈希，不用新建图的 `--determinism` 替代。
 
 机械检查 PASS 后，再对照 facts.md 与材料逐项复核（不是凭记忆）：
 
