@@ -19,6 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fig_lib import check_model  # noqa: E402
+from normalize import normalize_model  # noqa: E402
 
 
 def main():
@@ -34,7 +35,11 @@ def main():
         print(json.dumps({"errors": ["cannot_read_model:%s" % e], "warns": []}))
         return 1
 
+    repairs = normalize_model(model)
     findings = check_model(model)
+    if repairs:
+        findings = dict(findings)
+        findings["normalized"] = repairs
     print(json.dumps(findings, indent=1))
     return 0 if not findings["errors"] else 1
 
