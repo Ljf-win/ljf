@@ -1,47 +1,52 @@
-# 导出规范（export-spec）
+# 导出与复跑规范（export-spec）
 
-## 交付物清单（每个案例）
+## 1. 每个案例的实际交付
 
-| 文件 | 角色 | 要求 |
+| 文件 | 角色 | 验证重点 |
 |---|---|---|
-| `diagram.svg` | 可编辑分层源文件 | 文本可编辑、图层分组(background/entities/connections/labels/legend/annotations)、无位图嵌入 |
-| `diagram.png` | 栅格预览 | ≥150 dpi（默认 200），白底，内容与 SVG 同源同布局 |
-| `diagram.pdf` | 矢量预览 | 可缩放、字体正常、可打印 |
-| `plan.json` | 结构化中间表示 | 实体/关系/步骤/数据映射/来源锚点齐全（diagram-spec） |
-| `build_plan.py` 或等价渲染命令 | 复跑脚本 | 第三方可一键重跑出同一张图 |
-| `render_report.json` | 渲染记录 | 字体、文件尺寸、告警（渲染器自动产出） |
-| `check_report.json` | 机械校验记录 | PASS/FAIL 与告警（校验器自动产出） |
-| `result.json` | 结构化结果 | 见 SKILL.md Phase 5 |
-| `diagram.pptx`（可选） | 汇报用 | python-pptx 可用时生成；失败不阻塞，记入 limits |
+| `diagram.svg` | 可编辑源 | 文本仍是 `<text>`；非 chart 有命名图层及 entity-/relation- 分组 |
+| `diagram.png` | 栅格预览 | 默认 200 dpi、白底、无方框，内容与 SVG 同画布 |
+| `diagram.pdf` | 矢量预览 | 同画布，可缩放、中文可读 |
+| `plan.json` | 重建事实源 | 实体/关系/步骤/阶段/来源/不确定性完整 |
+| `data_encoding.json` | chart 逐点来源 | 由脚本从实际 CSV 生成，行号、系列、x/y 原值齐全 |
+| `render_report.json` | 本次渲染记录 | plan 哈希、实际生成文件、文件哈希、字体与错误 |
+| `check_report.json` | 图面机械审计 | 重叠、越界、端点、步骤、阶段、图例、数据、格式、确定性 |
+| `result.json` | 合同结果 | case_id、全部原 output_contract 字段、真实 artifacts/limits |
+| `contract_report.json` | 合同核验 | 必需字段/文件/SHA、complete 与 status 一致性 |
 
-## 尺寸与分辨率
+源保留编辑通道另交 `source_figure.svg`、`edits.json`、`edit_report.json`，逐项记录 target_id、
+before/after、依据、原图 SHA，以及 `unchanged_nodes_verified=true`。只有 PDF/位图时保存
+`source_figure.png/.pdf` 作为来源证据，产物称“重构图”，不声称保留原矢量节点。
 
-- 画布：默认 180×130 mm（约 7×5 英寸），复杂图调大至 ≤300×220 mm；保持可打印。
-- PNG：200 dpi；字体小到 6 pt 时提高 dpi 至 300 以保证可读。
-- PDF：矢量，页面即画布尺寸；不压缩文字。
+## 2. 同一画布与真实预览
 
-## 字体
+- 重建通道由 `svgdiagram.py` 在**同一 Matplotlib Figure**上连续导出 SVG/PNG/PDF。
+- SVG 后处理只重排 XML 分组，不改坐标或图形；避免三个后端出现不同箭头、步骤或里程碑。
+- `render_report.plan_sha256` 必须等于当前 plan 哈希。每次修改 plan 后重新渲染，
+  不得沿用旧 PNG/PDF。
+- SVG 的 `width/height/viewBox` 由 Matplotlib 统一生成；禁止手工混用 mm 和 px 坐标。
+- PDF 字体 Type42，SVG 文本不路径化；中文优先 Noto/Source Han/文泉驿，可用 `--font` 指定。
 
-- 中文：运行时用 `fc-list :lang=zh family` / matplotlib 字体管理器发现，优先
-  Noto Sans CJK SC / Source Han Sans SC / 文泉驿；SVG 中写入完整回退栈。
-- 英文/数字：与中文同族；单位与数值用直排（1×10³ 写法不强行）。
-- 检查：PNG/PDF 预览不得出现方框（tofu）；异常按 failure-playbook §3 处理。
+## 3. 画布与图面可读性
 
-## 颜色
+- 默认 180×130 mm，密集装置可增至 ≤300×220 mm；实体超过 12 个优先拆图或扩展画布。
+- 不填 cell 时使用自动无重叠布局；显式 cell/xy_mm 必须经重叠与越界检查。
+- 文字保持原文，可换行但不得为塞入小框而硬缩写科学术语。小图仍需检查实际 PNG，而不只看 SVG。
+- 图例只包含实际使用的颜色/线型；recycle 单箭头，bidirectional 才双箭头。
 
-- 语义色：物料 `#1f77b4`，能量/加热 `#d62728`，信号/检测 `#2ca02c`，
-  废料/排放 `#7f7f7f`，实体底 `#eef3fb`，阶段底 `#f5f7fa`，标注 `#111111/#555555`。
-- 可改：所有颜色在 plan.json 与 SVG 中都是明文 hex，可整体替换。
+## 4. 可编辑性与分组
 
-## 可编辑性
+非 chart SVG 包含 `layer-background/phases/entities/connections/labels/legend/annotations`。
+每个实体/关系按 `entity-<id>`、`relation-<id>` 分组，保留 `data-source-file/page/mode`。
+chart SVG 保持 Matplotlib 原生坐标轴、刻度和文本，可由编辑器继续修改；逐点数据在
+`data_encoding.json` 中复核。
 
-- SVG 文本用 `<text>` 元素（非路径化）；图层用 `inkscape:groupmode='layer'` 分组。
-- 所有元素 id 稳定且有含义（`layer-entities`、`ar1`…），便于他人定位修改。
-- 修改途径两条：直接改 SVG（Inkscape/Illustrator）或改 plan.json 重跑（保溯源）。
+## 5. 确定性与复跑
 
-## 可复现
-
-- 渲染器确定性输出（无时间戳/随机数）；校验：`python3 check_diagram.py plan.json
-  --out-dir DIR --determinism`。
-- 复跑命令写进 result.json 的 `reproduce` 字段，路径不含机器私有绝对路径
-  （用案例目录相对路径）。
+- 同一 plan 重复输出 SVG 必须字节级一致：`check_diagram.py PLAN --out-dir DIR --determinism`。
+- `deterministic` 字段未被实际检查前为 null，不预先宣称 true。
+- 输出目录应含事实源和必要渲染脚本。重建复跑：
+  `python3 scripts/svgdiagram.py plan.json --out-dir .`
+- 已有 SVG 编辑复跑：原始 `source_figure.svg` + `edits.json` + `edit_svg.py`。
+  直接手改 diagram.svg 后，不更新事实源就不能声称复跑会保留该手改。
+- result.json 的 artifacts 由 `case_contract.py` 实测大小/SHA；失败或缺件标 partial 并写 limits。

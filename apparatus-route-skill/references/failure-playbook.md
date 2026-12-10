@@ -19,7 +19,7 @@ result.json 的 uncertainty / limits / change_record 之一，并尽量给出部
 ## 3. 字体缺失（中文渲染方框）
 
 - 检查：运行 `fc-list :lang=zh family`；svgdiagram.py 会在 render_report.json 的
-  `fonts.primary` 报告所选字体；若为 None 或预览出现方框：
+  `fonts`/`font_override` 报告字体候选与显式选择；若候选为空或预览出现方框：
   1. `python3 svgdiagram.py plan.json --out-dir ... --font "Noto Sans CJK SC"` 逐个尝试
      fc-list 列出的 family；
   2. 仍失败：保留 SVG（文本元素仍在，用户可自装字体），在 result.json 记录
@@ -27,8 +27,9 @@ result.json 的 uncertainty / limits / change_record 之一，并尽量给出部
 
 ## 4. 导出失败
 
-- PNG/PDF 失败但 SVG 成功（matplotlib 缺失/报错）：交付 SVG + plan.json + 渲染脚本，
-  在 result.json 说明「PNG/PDF 未生成，原因：…」，状态标 partial。
+- PNG/PDF 失败但 SVG 成功：交付 SVG + plan.json + 渲染脚本，在 result.json 说明
+  「PNG/PDF 未生成，原因：…」，状态标 partial。matplotlib 是统一画布的必需依赖，
+  若 import 失败则三种格式都不能声称已生成，按运行失败记录并保存合法 partial。
 - SVG 失败：检查 plan.json 是否符合 diagram-spec（id 重复、from/to 引用不存在、
   kind 非法是常见原因）；修复后重跑。
 - 文件写不进去：换 /app/output 相对路径重试；仍失败则按 §7 提前保存。

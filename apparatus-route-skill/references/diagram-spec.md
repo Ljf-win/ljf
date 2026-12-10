@@ -50,7 +50,7 @@
 | from / to | 是 | 指向实体 id |
 | kind | 是 | `pipe`(管路/物料) `arrow`(顺序/因果) `bidir`(双向) `dashed`(能量/信息/虚拟) `recycle`(回流/循环) `signal`(信号) |
 | port_from / port_to | 否 | `n/s/e/w` 或 `auto`(默认，按两框几何位置自动选边) |
-| waypoints | 否 | `[[x_mm,y_mm],...]` 手动走线，仅在自动走线不可用时给出 |
+| waypoints | 否 | `[[x_mm,y_mm],...]` **中间点**列表，脚本自动连接起止端口；仅在自动走线不可用时给出 |
 | label | 否 | 流向名称（物料名、信号名），用材料术语 |
 | color | 是 | 与 legend 一致；物料蓝 `#1f77b4`、能量红 `#d62728`、信号绿 `#2ca02c`、废料灰 `#7f7f7f` |
 | source | 是 | 见 §5 |
@@ -63,11 +63,13 @@
 
 ## 4. steps / phases（顺序与阶段）
 
-- `steps`: `[{"n":1,"label":"...","entity":"eid","source":{...}}]`，编号必须从 1 连续，
+- `steps`: `[{"n":1,"label":"...","entity":"eid","source":{...}}]`，编号必须从 1 连续并实际显示，
   顺序必须与正文工艺描述一致；并行支路在 label 中写「与步骤 N 并行」。
 - `phases`（route 类）: `{"id":"ph1","title":"阶段一: ...","cell":[0,0],"size_cells":[3,5],
-  "entities":["e1","e2"],"milestones":[{"label":"..."}]}`。阶段顺序由列位置表达，阶段间
-  用 relation 连接目标实体；milestones 是阶段内菱形节点。
+  "entities":["e1","e2"],"milestones":[{"label":"...","source":{...}}],"source":{...}}`。
+  实体归属以 `phases[].entities` 为准，实体上的 `phase` 字段是兼容别名，不能重复或冲突；
+  阶段顺序由列位置表达，阶段间用 relation 连接目标实体；milestones 是阶段内菱形节点，
+  未单列来源时继承所属阶段来源。
 - 终止条件/循环回流：`recycle` 关系 + 在 label 写条件（如「不达标→返回」）。
 
 ## 5. source 来源锚点（每元素必填）
@@ -88,12 +90,14 @@
 
 ## 7. chart（数据图）与 data_encoding
 
-- `chart`: `{"csv": "<绝对路径>", "series":[{"name":"对照组","x":"列名","y":"列名",
-  "color":"#...","marker":"o"}], "x_label":"...", "y_label":"...", "title":"...",
-  "data_encoding":[{"value":12.3,"visual":"y 轴点/柱高","source":{"file":"data.csv","page":null,"excerpt":"row 3"}}]}`。
-- **data_encoding（位于 chart 内）必须粘贴实际绘制的数值**（从 CSV 中读出的真实值），
-  供 check_diagram 与 CSV 核对。
-- 禁止手改数据；材料数据与图例单位必须一致，单位写在轴标签。
+- `chart`: `{"csv":"<绝对路径或相对plan路径>","type":"line|scatter|bar",
+  "series":[{"name":"对照组","x":"列名","y":"列名","type":"line","color":"#...","marker":"o"}],
+  "x_label":"...","y_label":"...","title":"..."}`。series.type 可覆盖 chart.type。
+- **无需模型手抄 data_encoding**：渲染器直接从源 CSV 生成 `data_encoding.json`，逐点记录
+  行号、系列、x/y 列名、原始字符串与渲染值；校验器按「行+系列+x/y」核对，不能只查数值
+  是否碰巧出现在整表任意位置。x 支持数值或分类标签，y 必须为实际数值。
+- 禁止手改数据；材料数据与图例单位必须一致，单位写在轴标签；不支持的图型标 partial，
+  不得静默换成折线图。
 
 ## 8. uncertainty 与 notes
 

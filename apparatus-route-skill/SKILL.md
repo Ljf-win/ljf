@@ -1,202 +1,224 @@
 ---
 name: apparatus-route-diagram
-description: 科研绘图工作台：把实验装置、工艺步骤、材料流向、技术路线或图表数据解析为可溯源的结构化图稿计划，生成可编辑分层 SVG 与真实 PNG/PDF 预览，并完成溯源核对、机械校验与诚实交付。Use when the task asks to draw, redraw or edit apparatus schematics, process flowcharts, technical-route diagrams or data charts from papers, methods sections, equipment lists, datasets or existing figures, and deliver editable sources plus rendered previews with per-element evidence. Do not use for data analysis, numerical fitting, or decorative illustration that does not need to be traceable to source material.
+description: 科研绘图工作台：把实验装置、工艺步骤、材料流向、技术路线或图表数据解析为可溯源的结构化图稿计划，生成可编辑分层 SVG 与真实 PNG/PDF 预览，支持已有 SVG 的源保留定点编辑，并完成溯源核对、机械校验与诚实交付。Use when the task asks to draw, redraw or edit apparatus schematics, process flowcharts, technical-route diagrams or data charts from papers, methods sections, equipment lists, datasets or existing figures, and deliver editable sources plus rendered previews with per-element evidence. Do not use for data analysis, numerical fitting, or decorative illustration that does not need to be traceable to source material.
 ---
 
-# 装置图与技术路线图工作台（apparatus-route-diagram）
+# 装置图与技术路线图工作台
 
-把输入材料变成「正确、可溯源、可编辑、可复跑」的科研图。本 Skill 定义五阶段流水线
-（发现 → 读材 → 提取 IR → 渲染导出 → 校验交付），配套脚本与规范见本目录：
-`references/diagram-spec.md`（IR 规范）、`references/verification-checklist.md`（语义复核清单）、
-`references/failure-playbook.md`（异常处置）、`references/export-spec.md`（导出规范）、
-`references/example-walkthrough.md`（示意示例）、`scripts/svgdiagram.py`（渲染器）、
-`scripts/check_diagram.py`（机械校验）、`scripts/svg_to_pptx.py`（可选 PPTX）。
+将实际材料转为「科学关系可核对、图面可编辑、预览可复跑」的科研图。配套资源：
+`references/diagram-spec.md`（IR）、`references/verification-checklist.md`（语义复核）、
+`references/failure-playbook.md`（异常）、`references/export-spec.md`（导出）、
+`references/example-walkthrough.md`（合成示例）、`scripts/svgdiagram.py`（统一画布渲染）、
+`scripts/check_diagram.py`（图面审计）、`scripts/case_contract.py`（合同兜底）、
+`scripts/edit_svg.py`（源保留编辑）、`scripts/svg_to_pptx.py`（可选）。
 
-## 0. 铁律（违反即为失败）
+## 0. 不可违反的规则
 
-1. **图面每个元素都要能指回输入材料**（文件+页/行+原文摘录）。材料没有的部件、连接、
-   数值一律不画；有把握的推断画了也要标 `uncertain` 并登记。
-2. **术语、数量、数值照材料原文**，不换名、不合并、不舍入、不换算错单位。
-3. **方向以材料动词为准**（流入/通入/泵至/返回/排出/循环）；绝不画反向或断头箭头。
-4. **不编造**：不伪造缺失文件、运行日志、测试成绩；做不到就写 status=partial/failed + limits。
-5. **可复跑**：plan.json 是唯一事实源，渲染确定性；交付物含复跑命令。
-6. **先存后改**：每完成一个 Phase 就把中间产物与临时 result.json 写到 /app/output。
+1. **每个实体、连接、步骤、数值都来自实际材料**，有文件+页/行+原文摘录或图页/bbox。
+   不凭相邻位置补连接，不凭领域常识补部件；必要推断标 `uncertain` 并写明依据。
+2. **术语、数量和数值照原文**；不换名、不合并同类多个部件、不擅自舍入或改单位。
+3. **方向由材料动词决定**（流入/通入/泵至/返回/排出/循环）。recycle 只画返回方向，
+   不自动画成双向；无来源箭头不画。
+4. **真实交付**：不编造输入、文件、工具状态、测试或成绩。失败与限制写入 status/limits。
+5. **先保存再完善**：启动即写 partial result.json，每完成一个阶段立即更新 /app/output。
+6. **可复跑**：重构图以 plan.json 为事实源；已有 SVG 编辑以原 SVG+edits 为事实源。
+   不声称“直接手改 SVG 后还能从旧 plan 无损复跑”。
 
-## 1. 运行合同（Harbor 约定）
+## 1. 运行合同与资源定位
 
-- 输入：`/input/case.json`（案例标识、材料路径、输出合同）与 `/input/task.md`（任务要求）。
-  材料（PDF/文本/数据）按 case.json 或 task.md 给出的路径读取，可能位于 /input 下。
-- 工作目录 `/app/work`（中间产物），最终产物与可编辑图稿放 `/app/output`。
-- 必须产出 `/app/output/result.json`：包含 case.json 中 output_contract 的**全部字段**（字段名
-  原样保留）与 `case_id`；合同缺失时用 §7 的规范模板。
-- 预算：64 次模型请求、900 秒、单次响应 16384 tokens。本流程按 ≤17 次请求设计，留足余量。
-- 定位 Skill 目录：环境变量（如 SKILL_DIR/技能加载器提供的路径）优先；否则用
-  `find /skills /app -maxdepth 4 -name "svgdiagram.py" 2>/dev/null` 找到本目录，记为 `$SKILL_DIR`。
+- 读 `/input/case.json`、`/input/task.md` 及其中实际材料，不根据文件名或领域标签猜内容。
+- 中间文件在 `/app/work`；最终结果、可编辑源、预览和 result.json 在 `/app/output`。
+- result.json 含精确 `case_id` 与原 `output_contract` 的**全部输出字段**；不能只套通用模板。
+- 预算：64 次模型请求、900 秒、单响应 16384 tokens。本流程最多 22 次模型请求。
+- 定位脚本：优先加载器提供的路径；否则：
 
-## 2. 五阶段流程与请求预算（硬约束）
+```bash
+SKILL_DIR="$(dirname "$(dirname "$(find /skills /app -path '*/scripts/svgdiagram.py' -print -quit)")")"
+mkdir -p /app/work /app/output
+```
 
-| Phase | 做什么 | 产物 | 预算上限 |
-|---|---|---|---|
-| P0 发现 | 读 case.json/task.md、盘点材料与合同 | 材料清单、图类判定 | ≤3 请求 |
-| P1 读材 | 提取全文文本、渲染目标图页、读数据文件 | /app/work/materials/ 下文本摘要 | ≤6 请求 |
-| P2 提取 IR | 产出 plan.json（实体/连接/步骤/数据/来源） | /app/work/plan.json | ≤3 请求 |
-| P3 渲染导出 | 跑渲染器与机械校验 | diagram.svg/png/pdf + 报告 | ≤3 请求 |
-| P4 语义复核 | 对照清单复核、修复、复渲 | 修订后的 plan + 记录 | ≤4 请求 |
-| P5 交付 | 写 result.json、复跑验证、可选 PPTX | /app/output 完整交付 | ≤3 请求 |
+## 2. 五阶段与预算硬上限
 
-- **预算时钟**：每 Phase 开始前检查已用请求数；用完该 Phase 上限立即带着现有产物进入 P5 交付
-  （partial 交付也强于超时归零）。总体 22 请求封顶，留出异常余量。
-- 每阶段结束立即把产物落盘到 /app/output（即使不完整），预算将尽时按 failure-playbook §7 降级。
-- 渲染与校验是脚本工作，不占模型请求；只在解读报错、看图复核、修 plan 时消耗请求。
+| 阶段 | 工作 | 请求上限 |
+|---|---|---:|
+| P0 发现 | 读案例/任务，初始化合同，盘点材料，选择编辑或重建通道 | 3 |
+| P1 读材 | 提取文本/数据、渲染目标页、记录来源与版本 | 6 |
+| P2 构图 | 写 plan.json；或写已有 SVG 的 edits 规范 | 3 |
+| P3 渲染 | 导出三件套、布局/数据/合同审计，保存真实预览 | 3 |
+| P4 复核 | 对照材料检查实体/方向/顺序/数值，修订后复渲 | 4 |
+| P5 交付 | 写 result.json、finalizer 核验、保存复跑材料 | 3 |
 
-## 3. P0 发现（1–2 请求）
+到达阶段上限即带现有产物进入 P5，不能为追求完美耗尽预算。脚本运行不占模型请求；
+只有读材料、看图复核和修订计划消耗请求。一个局部错误最多修两轮，仍失败则保存 partial。
 
-1. 读 `/input/case.json`：记录 `case_id`、材料清单及其路径、`output_contract` 字段名清单
-   （原样抄录）、任务提示（如目标图号 figure03）。
-2. 读 `/input/task.md`：明确要画什么（新画/重绘/编辑某图）、交付格式、约束。
-3. `ls -la /input` 及材料目录，登记文件名/类型/大小。
-4. 判定图类（写进 plan.json meta.kind）：
-   - `apparatus`：装置结构/装配/部件与接口（装置清单、装置图任务）；
-   - `process`：工艺步骤/操作顺序/材料流向（带编号流程）；
-   - `route`：研究阶段/技术路线/里程碑；
-   - `chart`：数据图/图表（任务给了数据文件或要求作图）。
-   任务同时含装置与路线时：以任务点名的图为主，其余作为辅助图（同套 plan 只渲染一种主图，
-   需要多图时生成多个 plan 文件 plan_1.json/plan_2.json，各自渲染校验）。
-5. 若 output_contract 存在，逐字段抄入 /app/work/contract_fields.txt。
-6. 若任务要求**重绘/编辑已有图**（如「重画图 3」）：该图不是从零发明——
-   P1 渲染该页并看图，图面每个可见元素（部件、标注、箭头）全部入 IR 并标
-   source.mode=figure 或 caption；修改仅按任务要求进行（改错、补漏、规范化），
-   未要求改动的元素保持原样；每一处改动写入 change_record（改了什么、依据哪句）。
+## 3. P0 发现与提前交付
 
-## 4. P1 读材（≤6 请求）
+```bash
+python3 "$SKILL_DIR/scripts/case_contract.py" init \
+  --case /input/case.json --out-dir /app/output
+```
 
-- PDF：`pdftotext -layout <file> /app/work/materials/<name>.txt`（全文）。
-  **中文丢失检测**：提取文本若几乎无 CJK 字符、或关键段落缺失（只有数字/拉丁字母），
-  说明字体子集未被提取，不要继续猜：直接 `pdftoppm -png -r 150 <file> /app/work/materials/`
-  渲染页面并**逐页查看图片**读取内容；环境有 OCR 时（`which tesseract`，`-l chi_sim`）先试 OCR。
-  图像读取得到的文字与拉丁符号/数字对照 pdftotext 残片交叉核对，冲突处标 uncertain。
-- 任务针对某图（如 figure03）：先读图注与图附近段落，再读方法节；图注编号（1: 发酵罐; 2: …）
-  与正文部件名必须一一对应入 plan。
-- 文本/表格/CSV：直接读；CSV 用 `head` + 记录列名与前 20 行。
-- 记录到 `/app/work/materials/README.md`：每个文件的路径、页数/行数、与任务相关的节。
-- 关键：**以实际文件内容为准**，不依据文件名或领域标签猜测内容；读不到的页面如实记录。
+随后读 case/task，登记材料路径、类型、大小与 SHA-256，抄录合同字段和 Task 指定的图号。
+选择图类：`apparatus`（装置/接口）、`process`（步骤/流向）、`route`（阶段/里程碑）、
+`chart`（实际数据图）。多图任务按 output_contract 逐个生成，不把多个要求挤成一张图。
 
-### 4.1 常见案例形态速查（按形态调整提取重点）
+选择通道：
 
-| 形态 | 实体 | 连接 | 特别注意 |
-|---|---|---|---|
-| 装置图（重绘图 N） | 部件及编号（图注 1:2:3…与正文一一对应） | 管路/流向，动词定方向 | 数量与原文一致；图注编号保留 |
-| 生物机理/通路图 | 分子/细胞/组织；激活/抑制/转化 | 箭头=激活、T 形=抑制、虚线=间接 | 生物学术语照抄，不画材料没写的箭头 |
-| 工艺/步骤流程 | 步骤节点 + 决策菱形 | 主序/分支/回流 | 编号连续、与正文逐条对照 |
-| 技术路线 | 阶段带 + 里程碑 | 阶段间推进箭头 | 里程碑写清数值目标 |
-| 数据图 | 系列/坐标轴 | 数据映射 | 用实际数据文件绘图，data_encoding 贴真实数值 |
+- **源保留编辑**：任务要求修改已提供的可编辑 SVG，优先保留原节点/ID，仅做指定修改。
+  可用工具包括 `pdftocairo` 得到的真实矢量页，但必须先检查文本/元素是否仍可编辑。
+- **重建**：只有方法段、图注、PDF 页面、位图或数据时，按 P2 建立 plan.json。
+  PDF/位图重建要明确写“重构图”，不能声称保留原始矢量节点。
 
-## 5. P2 提取 IR → plan.json（≤3 请求）
+若任务要求重绘某图，每个可见部件/标注/箭头都要入 IR；未要求修改的内容保持原义，
+每处变化写 change_record。
 
-按 `references/diagram-spec.md` 完整 schema 写 `/app/work/plan.json`。最小骨架（照着填，
-复杂图加 field）：
+## 4. P1 读材与保存来源
+
+- PDF：`pdftotext -layout INPUT /app/work/materials/NAME.txt`。若文本几乎没有 CJK 或关键段落
+  只剩拉丁字符/数字，不能据此猜中文：`pdftoppm -png -r 180 INPUT /app/work/materials/page`，
+  逐页读图；有 `tesseract` 且中文包可用时先 OCR，再与残片和页面交叉核对。
+- 指定 figure03/图3：先读图注、图邻近段、方法节；图注编号与正文名称逐项对应。
+- 原始 PNG 图：`pdftoppm -f N -l N -singlefile -png -r 200 INPUT /app/output/source_figure`
+  保存来源页/图证据。已有 SVG/PDF 源则复制为 source_figure.svg/.pdf，不改原文件。
+- CSV/文本直接读。记录列名、完整行数、单位和缺失值；数值不得由模型手工估算。
+- 在 `/app/work/materials/manifest.txt` 写真实路径、SHA-256、解析命令、页数/行数和解析失败项。
+
+### 常见案例形态
+
+| 形态 | 提取重点 | 不可出错 |
+|---|---|---|
+| 装置/装配 | 部件、数量、接口、编号、规格 | 同类多泵/多阀分开；材料未说明的接口不补 |
+| 生物机理/通路 | 分子、细胞、激活/抑制/转化 | 箭头与 T 形含义分开；不发明机制 |
+| 工艺/流程 | 主序、并行、决策、回流、终止 | steps 从1连续，编号实际显示在图面 |
+| 技术路线 | 阶段、输入输出、方法、里程碑 | phases.entities 正确归属，阶段不是并列罗列 |
+| 数据图 | 系列、实际行列、单位、图型 | 用源文件逐点绘制，不从旧截图估数 |
+
+## 5. P2A 重建：写 plan.json
+
+按 `references/diagram-spec.md` 写 `/app/work/plan.json`。核心骨架：
 
 ```json
-{"meta":{"case_id":"…","title":"…","kind":"apparatus|process|route|chart","canvas_mm":[180,130]},
+{"meta":{"case_id":"…","title":"…","kind":"apparatus","canvas_mm":[180,130]},
  "provenance":"依据: <文件>:<页/节>",
- "entities":[{"id":"e1","label":"<材料原文术语>","shape":"box","cell":[0,0],
-   "source":{"file":"…","page":1,"excerpt":"<原文≤30字>","mode":"text|figure|caption"}}],
- "relations":[{"id":"r1","from":"e1","to":"e2","kind":"pipe|arrow|bidir|dashed|recycle|signal",
-   "label":"<流向名>","color":"#1f77b4","source":{"file":"…","excerpt":"…"}}],
- "legend":[{"key":"…","label":"…","color":"#1f77b4","style":"solid|dashed","marker":"arrow"}],
+ "entities":[{"id":"e1","label":"<材料原文>","shape":"box","cell":[0,0],
+   "source":{"file":"…","page":1,"excerpt":"<原文≤60字>","mode":"text"}}],
+ "relations":[{"id":"r1","from":"e1","to":"e2","kind":"pipe","label":"<流向>",
+   "color":"#1f77b4","source":{"file":"…","page":1,"excerpt":"…","mode":"text"}}],
+ "legend":[{"key":"material","label":"物料","color":"#1f77b4","style":"solid","marker":"arrow"}],
  "uncertainty":[]}
 ```
 
-要点：
+- 布局优先 cell；不加 cell 时渲染器自动无重叠布局。显式 cell/xy_mm 后必须跑布局审计。
+- `waypoints` 只写**中间点**，脚本自动连接起止端口；不要在首尾重复端口。
+- process 另加 `steps:[{"n":1,"entity":"e1","label":"…","source":{…}}]`；编号和步骤文字会实际绘制。
+- route 用 `phases:[{"id":"p1","title":"…","entities":["e1"],"milestones":[…],"source":{…}}]`；
+  `entity.phase` 仅作兼容别名。每个里程碑有来源，未单列时可 inherit 阶段来源。
+- chart 用 `chart:{"csv":"绝对路径或相对plan路径","type":"line|scatter|bar",
+  "series":[{"name":"…","x":"列","y":"列","type":"line","color":"#1f77b4"}]}`。
+  渲染器自动生成 `data_encoding.json`，保留每行原始字符串与数值，无需模型手抄数据。
+- 所有 `uncertain:true` 的元素逐一登记 `uncertainty[].element/issue/disposition`。
 
-- entities：每个实体 id/label/shape/source；**数量与材料一致**（三个泵=三个实体）；
-  数值（温度/流量/规格）写进 `note`。来源锚点 excerpt ≤60 字原文照抄。
-- relations：from→to 方向逐条对照材料动词；每条都要 source。材料没说的连接不画。
-- steps/phases：编号连续、顺序与正文一致；回流与终止条件可见。
-- legend：图上用到的颜色/线型全部有对应条目，名称用材料术语。
-- chart：csv 绝对路径 + series 列名 + chart.data_encoding 粘贴真实数值（供与 CSV 核对）。
-- uncertainty：所有标 uncertain 的元素在此登记（问题 + 处置）。
-- 布局：优先用 grid cell（`cell:[列,行]`）；复杂装置用显式 xy_mm/wh_mm 与 waypoints；
-  实体超过 12 个时调大 canvas_mm 或拆两张图并在图题标注 (a)/(b)。
-- 写完自查一遍 schema（id 唯一、from/to 存在、source 齐全），再进入 P3。
+## 6. P2B 源保留：写 SVG edits
 
-## 6. P3 渲染导出（1–2 请求）
-
-```bash
-cd /app/work
-python3 "$SKILL_DIR/scripts/svgdiagram.py" /app/work/plan.json --out-dir /app/output
-python3 "$SKILL_DIR/scripts/check_diagram.py" /app/work/plan.json --out-dir /app/output --determinism
-```
-
-- 渲染器输出 diagram.svg/png/pdf + render_report.json；校验器输出 check_report.json。
-- 有 FAIL（结构性错误：id 重复、端点不存在、kind 非法、文件缺失、越界、非确定性）：
-  读报告定位并修 plan.json 重跑；**同一条 FAIL 修两轮仍失败 → 不再修，标记为已知限制进 P5**。
-- WARN（缺来源锚点、图例缺色、uncertain 未登记等）：**优先补全**（这些是评分关键），
-  但时间不够时不阻塞交付——逐条写明原因即可。
-- 查看 diagram.png 确认中文无方框、无重叠、无越界（无法看图时以 render_report 字体项判断）。
-- 可选（尽力而为，失败不阻塞）：`python3 "$SKILL_DIR/scripts/svg_to_pptx.py" /app/work/plan.json --out-dir /app/output`。
-- 把渲染命令与版本写进 /app/work/reproduce.sh，并复制 plan.json 到 /app/output/。
-
-## 7. P4 语义复核（2–4 请求）
-
-对照 `references/verification-checklist.md` A–F 逐条核对（对照材料原文，不是凭记忆）：
-
-1. 逐实体核对名称/数量/数值与材料一致；
-2. 逐连接核对方向与材料动词一致；无断头、无凭空连接；
-3. 步骤编号与正文顺序一致；图例与图面一致；
-4. 数据图逐值对照源数据。
-发现偏差：改 plan.json → 重跑 P3 → 复检（最多 2 轮）；无法确认的标 uncertain 并登记，
-**不得猜过**。复核结论（每项：通过/修正/不确定 + 依据）记录到 /app/work/verification_notes.md。
-
-## 8. P5 交付 result.json（1–2 请求）
-
-写 `/app/output/result.json`。结构：
+复制原 SVG 到 `/app/output/source_figure.svg`，读取实际元素 ID，不猜 ID。
+`/app/work/edits.json` 结构：
 
 ```json
-{
-  "case_id": "<来自 case.json>",
-  "status": "success|partial|failed",
-  "task_summary": "<任务与完成情况一句话>",
-  "diagram_kind": "<apparatus|process|route|chart>",
-  "artifacts": [{"path":"diagram.svg","role":"editable_layered_source","sha256":"...","bytes":0},
-                {"path":"diagram.png","role":"raster_preview","dpi":200,"sha256":"...","bytes":0},
-                {"path":"diagram.pdf","role":"vector_preview","sha256":"...","bytes":0},
-                {"path":"plan.json","role":"structured_IR","sha256":"...","bytes":0}],
-  "sources": [{"element":"<id>","file":"...","page":3,"excerpt":"<原文≤60字>","mode":"text|figure|caption|data"}],
-  "verification": {"mechanical":"<check_report.json 的 verdict 与 counts>",
-                   "judged":[{"item":"实体名称","result":"通过|修正|不确定","basis":"<依据>"}],
-                   "export_checks":{"fonts":"<render_report.json fonts.primary>","dpi":200,"svg_editable":true}},
-  "uncertainty": [{"element":"...","issue":"...","disposition":"..."}],
-  "change_record": [{"at":"<UTC时间>","what":"...","why":"..."}],
-  "limits": "<材料缺失/无法判断/运行失败的如实说明; 无则 null>",
-  "reproduce": "cd /app/work && bash reproduce.sh"
-}
+{"source_asset":{"sha256":"<sha256sum实测>"},
+ "edits":[{"target_id":"实际元素ID","operation":"set_text","value":"修正文本",
+   "reason":"材料依据","source":{"file":"…","page":1,"excerpt":"…","mode":"text"}}]}
 ```
 
-规则：case.json 的 output_contract 字段必须**全部**出现（字段名原样），与本模板合并；
-缺失的信息写 null 并在 limits 说明，不得删键。sha256 用 `sha256sum` 实际计算。
-`sources` 列**关键元素**（≥8 个，覆盖主要部件与连接）即可；完整逐元素锚点已在
-plan.json 各元素的 source 字段中，注明「完整来源见 plan.json」以免重复转录。
-excerpt 不超 60 字；result.json 整体 < 200KB。
-若渲染失败：status=partial/failed，artifacts 只列真实存在的文件，limits 写失败原因
-（见 failure-playbook）。最后 `python3 -c "import json;json.load(open('/app/output/result.json'))"`
-验证 JSON 合法。
+支持 `set_text`、`set_attribute`、`remove_attribute`、`set_style`。执行：
 
-## 9. 异常处理（详见 references/failure-playbook.md）
+```bash
+python3 "$SKILL_DIR/scripts/edit_svg.py" /app/output/source_figure.svg \
+  /app/work/edits.json --out-dir /app/output --render
+```
 
-- 材料/参数缺失 → 不画或标 uncertain，登记 limits；不编造。
-- 描述歧义/冲突 → 以正文方法节为准，两处原文入 source，裁决入 uncertainty。
-- 字体缺失/中文方框 → 按 render_report 尝试 `--font` 逐个候选；仍失败交付 SVG 并记录。
-- 导出失败 → 保留 SVG+plan+脚本，partial + 原因。
-- 预算耗尽 → 优先 plan.json + diagram.svg + 最小 result.json。
-- 输入无法解析 → failed + 原因，不编造。
+检查 `edit_report.json`：input_unchanged=true、unchanged_nodes_verified=true，逐项 before/after
+均有来源。渲染后端缺失可保留 SVG 并标 partial，不用截图冒充可编辑源。此通道不运行
+`check_diagram.py`，但必须另存真实 PNG/PDF 预览（可用 `--render`）并检查源图差异。
 
-## 10. 交付前自查（30 秒）
+## 7. P3 统一渲染与机械审计（重建通道）
 
-- [ ] result.json 含 case_id 与全部 output_contract 字段，JSON 合法；
-- [ ] check_report.json verdict=PASS（WARN 有解释）；
-- [ ] diagram.svg 可解析且含 entities/connections/legend 图层；
-- [ ] diagram.png/pdf 与 SVG 同一 plan 渲染，中文无方框；
-- [ ] 每个实体/关系都有 source 锚点；uncertain 全部登记；
-- [ ] reproduce.sh 可复跑；示例/推断内容已明确标注；
-- [ ] 无任何编造的数据、文件、日志或成绩。
+```bash
+python3 "$SKILL_DIR/scripts/svgdiagram.py" /app/work/plan.json \
+  --out-dir /app/output --dpi 200
+python3 "$SKILL_DIR/scripts/check_diagram.py" /app/work/plan.json \
+  --out-dir /app/output --determinism
+```
+
+三件套来自**同一 Matplotlib 画布**；SVG 后处理只重建图层，不改几何。render_report.json
+绑定 plan 哈希与实际文件哈希，旧 PNG/PDF 不能冒充本次输出。结构性 FAIL（重叠、越界、
+未知端点、数据映射错误、文件缺失等）先修复；WARN（来源/图例不完整）优先补全。
+每次修订 plan 后必须重新渲染，不能直接覆盖预览。查看 diagram.png 的可读性、中文、
+箭头、编号和重叠；若图密，调大 canvas 或减少显式 cell，不靠压小到不可读字号解决。
+
+## 8. P4 语义复核
+
+按 `references/verification-checklist.md` 对照材料原文复核，不把机械 PASS 当科学正确：
+
+1. 实体名称、类别、数量、规格与原文逐项一致；图注编号不丢。
+2. 每条连接的 from/to 与原文动词一致；recycle 只有返回箭头；无凭空连接或断头线。
+3. 步骤与正文顺序一致；并行/分支/回流/终止可见；阶段与里程碑归属正确。
+4. 图例覆盖实际颜色/线型，不使用无意义颜色。
+5. chart 逐点来自 data_encoding.json，x/y 配对、系列、单位与源文件一致。
+6. SVG 的文本可编辑、实体/关系有命名分组；PNG/PDF 与 SVG 同画布且可读。
+
+发现偏差：修改事实源 → 重渲染 → 复核。最多两轮；不能确认的标 uncertain，
+记录于 `/app/work/verification_notes.md` 与 result.json，不猜过。
+
+## 9. P5 合同交付
+
+重建通道复制事实源和复跑脚本：
+
+```bash
+cp /app/work/plan.json /app/output/plan.json
+mkdir -p /app/output/scripts
+cp "$SKILL_DIR/scripts/svgdiagram.py" "$SKILL_DIR/scripts/check_diagram.py" /app/output/scripts/
+```
+
+源保留通道复制 edits.json 与 edit_svg.py，并保存原始 source_figure.svg。随后写 result.json：
+
+```json
+{"case_id":"<精确case_id>","status":"success|partial|failed",
+ "task_summary":"…","diagram_kind":"apparatus|process|route|chart",
+ "artifacts":[{"path":"diagram.svg","role":"editable_layered_source"},
+              {"path":"diagram.png","role":"raster_preview"},
+              {"path":"diagram.pdf","role":"vector_preview"},
+              {"path":"plan.json","role":"structured_IR"}],
+ "sources":[{"element":"…","file":"…","page":1,"excerpt":"…","mode":"text"}],
+ "verification":{"mechanical":"<check/edit报告结论>","judged":[{"item":"…","result":"…","basis":"…"}],
+                  "export_checks":{"dpi":200,"same_canvas":true,"svg_editable":true}},
+ "uncertainty":[{"element":"…","issue":"…","disposition":"…"}],
+ "change_record":[{"at":"UTC","what":"…","why":"…"}],
+ "limits":null,"reproduce":"python3 scripts/svgdiagram.py plan.json --out-dir ."}
+```
+
+合同字段与本模板合并；缺值写 null 并在 limits 说明，不删字段。`sources` 覆盖全部关键元素，
+完整逐元素锚点保留在 plan/edits 中，不能为凑数量重复。除图面事实外，记录输入版本、
+实际导出检查、人工/模型确认、失败原因和修改记录。最后执行：
+
+```bash
+python3 "$SKILL_DIR/scripts/case_contract.py" finalize \
+  --case /input/case.json --out-dir /app/output
+python3 "$SKILL_DIR/scripts/case_contract.py" validate \
+  --case /input/case.json --out-dir /app/output
+```
+
+finalizer 计算真实哈希、检查合同字段和必需文件；图面 FAIL 或缺文件时不能写 success。
+合法的 partial 也必须注明 limits。不要为得到 success 删除错误记录。
+
+## 10. 异常与交付前自查
+
+异常按 `references/failure-playbook.md`：材料缺失/歧义/接口冲突分别记录；字体缺失用
+`--font` 选择 render_report 中实际候选；PNG/PDF 失败保留 SVG+plan+脚本并标 partial；
+输入无法解析则 failed；预算不足优先保证可编辑源、真实预览和合法 result.json。
+
+- [ ] case_id 与 output_contract 全字段通过 case_contract 核验；
+- [ ] 实际可编辑 SVG、同源 PNG/PDF 非空且已查看；中文字体无方框；
+- [ ] 无实体重叠、越界、错误箭头、漏编号、错数据映射；
+- [ ] 全部关键图面元素可溯源；uncertainty/change_record/limits 与图面一致；
+- [ ] 源编辑保留未修改节点，重建不冒充原生编辑；
+- [ ] 第三方可按复跑命令重建；无编造的文件、数值、成绩或日志。
