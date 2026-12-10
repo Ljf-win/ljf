@@ -23,6 +23,7 @@ description: 将真实论文或科研材料与指定 PPTX 模板或起始演示�
 - `references/runtime-and-failures.md`：依赖、预算、CLI 参数、异常恢复、结果契约。
 - `references/authoring-and-evidence.md`：论文主线、行动式标题、讲稿、证据锁、科学复核。
 - `references/template-rendering.md`：模板继承、原生对象迁移、字体/图表/溢出、真实渲染。
+- `references/verification-and-benchmark.md`：评分细则与产物对应、合成基准协议与复跑协议。
 - `assets/slide_plan.schema.json`：整册页面计划的字段约束。
 - `examples/INVOCATION.md`：完整最小调用；`examples/minimal-plan.json` 与 `examples/minimal-result.example.json` 仅为合成接口示例。
 
@@ -156,7 +157,7 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
 `complete` 请求遇到 PPTX/PDF/PNG 缺失或页数不符、结构/渲染失败、未解决几何错误、PPTX/PDF/PNG 哈希失配、缺少逐页 review record 时会降为 `partial`；不会从其他目录补旧预览，也不允许草稿覆盖实际状态。JSON Schema 类型不符或必需字段未解决同样标记 partial，未知必填数值/布尔/数组不补造成 `0/false/[]`。修复后重新 finalize，不能删除原始契约字段。确认 `/app/output` 至少包含：
 
 - `presentation.pptx`；可打开、可编辑、母版版式真实继承、讲稿存在；
-- `preview/presentation.pdf`、逐页 `slide-N.png` 与 `contact-sheet.png`；`evidence_map.json`、`qa_report.json`（含 `coverage_evidence` 六要素覆盖记录）、`delivery_manifest.json`；
+- `preview/presentation.pdf`、逐页 `slide-N.png` 与 `contact-sheet.png`；`evidence_map.json`、`qa_report.json`（含 `coverage_evidence` 六要素覆盖记录）、`delivery_manifest.json`、`reproducibility.json`（deck/PDF/PNG/报告哈希与规范命令）；
 - `result.json`；含 case_id、原始契约字段、真实 sources/status/uncertainty/changes/checks。
 
 ## 异常处理
@@ -165,4 +166,4 @@ python3 "$SKILL/scripts/slideflow.py" finalize \
 
 ## 维护与验证
 
-`python3 scripts/selftest.py` 只使用临时合成材料，覆盖真实继承/渲染、伪造数值与错页、CJK/fallback 与字号下限、共享容器分区、跨包媒体/图表/工作簿冲突、source_shape 验证、sections/custom shows 清理、PDF/PNG/旧审计、原生迁移、契约状态和逐页复核门控。可用 `--report` 和独立 `--artifacts` 输出真实测试记录及联系表。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。
+`python3 scripts/selftest.py` 只使用临时合成材料，覆盖真实继承/渲染、伪造数值与错页、CJK/fallback 与字号下限、共享容器分区、跨包媒体/图表/工作簿冲突、source_shape 验证、sections/custom shows 清理、PDF/PNG/旧审计、原生迁移、契约状态、逐页复核门控与复现清单。合成基准协议与实测见 `references/verification-and-benchmark.md`。可用 `--report` 和独立 `--artifacts` 输出真实测试记录及联系表。测试报告须写明 synthetic scope；不得把通过次数、地方样例或公开他人成绩转述为本作品的正式案例成绩、基础 Agent 增益或比赛分数。

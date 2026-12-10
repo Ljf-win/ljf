@@ -25,13 +25,13 @@
 6. Agent 查看源页、联系表及异常页大图，回到页面计划做一轮定向修复；随后写绑定最终 deck SHA-256 的逐页科学/视觉 review record，再用该记录执行最终 audit。旧预览会被清理，PPTX/PDF/PNG 哈希和页数需一致。
 7. `finalize` 按原始 `output_contract` 的字段和类型生成 `result.json`，包含 case_id、制品、来源、状态、不确定性、修改记录和检查结果；缺复核、哈希失配、页数不符或契约不完整时降级为 partial，草稿不能覆盖实际状态，未知必填字段不补 `0/false/[]`。
 
-主要输入为实际论文/科研材料、指定模板、可选起始 deck 以及案例的受众、语言、时长、页数和输出契约。主要输出为 editable PPTX、真实 PDF/逐页 PNG、`evidence_map.json`、`qa_report.json`、`delivery_manifest.json` 和 `result.json`。
+主要输入为实际论文/科研材料、指定模板、可选起始 deck 以及案例的受众、语言、时长、页数和输出契约。主要输出为 editable PPTX、真实 PDF/逐页 PNG、`evidence_map.json`、`qa_report.json`（含六要素 `coverage_evidence`）、`delivery_manifest.json`、`reproducibility.json` 和 `result.json`。
 
 依赖及版本要求、调用参数、最小合成示例、异常处理和限制见 `references/`、`examples/INVOCATION.md` 与脚本命令帮助。核心运行依赖为 Python 3、`python-pptx >=1.0,<2`、LibreOffice/soffice 与 Poppler；Pillow、PyMuPDF、fontconfig 和 jsonschema 的用途及降级方式已分别说明。运行时不应静默联网安装依赖。
 
 ## 好效果
 
-本地验证使用临时生成的明确合成材料，不包含组织方固定案例或预制答案。最终一轮自检报告 `synthetic-selftest-v18.json` 记录 47 个检查步骤，失败 0、显式跳过 0；实际使用 Python 3.12.4、python-pptx 1.0.2、PyMuPDF 1.28.2 和 LibreOffice 24.2.7.2，导出了真实 PPTX、PDF/PNG 和联系表供独立复核。覆盖：
+本地验证使用临时生成的明确合成材料，不包含组织方固定案例或预制答案。最终一轮自检报告 `synthetic-selftest-v19.json` 记录 47 个检查步骤，失败 0、显式跳过 0；实际使用 Python 3.12.4、python-pptx 1.0.2、PyMuPDF 1.28.2 和 LibreOffice 24.2.7.2，导出了真实 PPTX、PDF/PNG 和联系表供独立复核。覆盖：
 
 - 合成 PDF 提取、源页渲染、裁切 sidecar、模板继承、讲稿、原生表格/图表与真实 PPTX→PDF→逐页 PNG；
 - 普通数值与单位边界、科学计数法、错误标题/备注、错误 scatter 类型、错页引文和不可读溢出均按预期拒绝；
@@ -40,6 +40,10 @@
 - sections/custom-show 引用清理、旧 PDF/PNG 孤本拒绝、逐页 review-record 门控与六要素 coverage_evidence 记录；
 - 原始 output contract 中字符串、数组、对象等类型的补全与 JSON Schema 复核。
 
+这些结果仅证明合成环境下的管线行为，不证明三个固定案例的科学质量，不构成基础 Agent 对照或平台分数。质量增益、效率增益和最终成绩以平台在相同固定案例、模板与导出环境下生成的对照和评测为准。本作品没有自行生成白板，也没有宣称达到指定分数。
+
+合成基准（synthetic，非平台案例）：4 页合成正例的完整正向链路 probe→validate-plan→build→audit→绑定 review 的 audit→finalize 实测合计 14.56 秒（probe 2.51 / validate 1.83 / build 0.42 / audit 4.0 / audit 4.0 / finalize 1.8），脚本步骤不消耗模型请求；协议与复跑方法见 `references/verification-and-benchmark.md`。该测量只证明本地合成环境的确定性，不是效率增益分数。
+
 - **验证状态边界**：此前 Attempt `152281` 的公开结果为 `evaluation_error`，`final_score=null`、`scoreIsFinal=false`，不是正式 0 分。组织方详细评分日志受权限限制，当前没有证据把本次代码修订认定为该 RuntimeError 的根因修复。已通过公开讨论请求核查。原包、会话轨迹与后续修订均分开保留，不用重复未修改提交冒充质量提升。
 
-可复用资源包括证据锁定页面 Schema、模板/起始 deck 编译器、真实渲染与新鲜度审计器、原始契约最终化工具、合成正反例自检、异常恢复规则、最小调用示例和 MIT 许可证。示例中的字段值、路径和哈希占位均明确标注为示意，不能冒充实际运行证据。
+可复用资源包括证据锁定页面 Schema、模板/起始 deck 编译器、真实渲染与新鲜度审计器、原始契约最终化工具、六要素覆盖记录、复现清单（`reproducibility.json`）、合成正反例自检、合成基准与复跑协议、异常恢复规则、最小调用示例和 MIT 许可证。示例中的字段值、路径和哈希占位均明确标注为示意，不能冒充实际运行证据。

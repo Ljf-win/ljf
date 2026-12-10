@@ -1417,6 +1417,24 @@ def command_finalize(args: argparse.Namespace) -> int:
               "finalization_failures": failures,
               "audit_deck_sha256": audit.get("deck_sha256"), "actual_deck_sha256": sha256_file(deck) if deck and deck.exists() else None,
               "audit_pdf_sha256": render.get("pdf_sha256"), "actual_pdf_sha256": sha256_file(pdf) if pdf and pdf.exists() else None})
+    reproduction = {"schema_version": SCHEMA_VERSION, "created_at": utc_now(), "case_id": case_id,
+                    "status": result.get("status", status) if isinstance(result, dict) else status,
+                    "deck_sha256": sha256_file(deck) if deck and deck.exists() else None,
+                    "pdf_sha256": sha256_file(pdf) if pdf and pdf.exists() else None,
+                    "audit_pdf_sha256": render.get("pdf_sha256"), "png_count": len(render.get("png_pages", [])),
+                    "png_sha256": render.get("png_sha256", {}), "evidence_map_sha256": sha256_file(evidence_map) if evidence_map.exists() else None,
+                    "audit_report_sha256": sha256_file(Path(args.audit)) if args.audit and Path(args.audit).exists() else None,
+                    "environment": {"python": sys.version.split()[0],
+                                    "render_command_used": (render.get("conversion") or {}).get("command", [])[:3] or None},
+                    "reproduction_commands": [
+                        "python3 scripts/slideflow.py probe --input-dir /input --work-dir /app/work --output-dir /app/output",
+                        "python3 scripts/slideflow.py validate-plan --plan /app/work/plan.json --inventory /app/work/inventory.json --input-dir /input",
+                        "python3 scripts/deck_compiler.py --plan /app/work/plan.json --template ACTUAL_TEMPLATE.pptx --mode from_template --output /app/output/presentation.pptx --report /app/work/build.json",
+                        "python3 scripts/slideflow.py audit --deck /app/output/presentation.pptx --plan /app/work/plan.json --template ACTUAL_TEMPLATE.pptx --render-dir /app/output/preview --out /app/output/qa_report.json [--review-record /app/work/review-record.json]",
+                        "python3 scripts/slideflow.py finalize --case /input/case.json --output-dir /app/output --deck /app/output/presentation.pptx --audit /app/output/qa_report.json --status complete",
+                    ],
+                    "note": "Hashes bind this record to the exact deck/PDF/PNG and reports; command list is the canonical template, not a claim about undocumented manual steps."}
+    json_dump(output_dir / "reproducibility.json", reproduction)
     print(json.dumps({"result": str(result_path), "status": result.get("status") if isinstance(result, dict) else status,
                       "unresolved_contract_fields": missing, "artifacts": len(artifacts), "previews": len(previews)}, ensure_ascii=False, indent=2))
     return 0 if not missing else 2

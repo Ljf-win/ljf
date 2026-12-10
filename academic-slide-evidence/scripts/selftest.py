@@ -592,6 +592,10 @@ def main() -> int:
             result = load(output / "result.json")
             assert result["case_id"] == case_id and result["status"] == "complete", result
             assert all(name in result for name in case_required())
+            reproducibility = load(output / "reproducibility.json")
+            assert reproducibility["case_id"] == case_id and reproducibility["status"] == "complete"
+            assert reproducibility["deck_sha256"] == audit["deck_sha256"]
+            assert reproducibility["png_count"] == len(audit["render"]["png_pages"])
             typed_case = load(input_dir / "case.json")
             typed_case["output_contract"]["properties"].update({
                 "case_id": {"type": "string"}, "status": {"type": "string"},
