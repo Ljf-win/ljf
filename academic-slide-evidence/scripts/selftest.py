@@ -543,10 +543,19 @@ def run_extended_checks(root: Path, work: Path, input_dir: Path, plan_path: Path
                 ("shared-regions", grid_deck, grid_path, template),
                 ("package-collisions", collision_deck, collision_plan_path, collision_template_path)):
             qa_path = work / f"{label}-qa.json"
-            execute(f"real render and audit for {label}", [sys.executable, str(SLIDEFLOW), "audit", "--deck", str(tested_deck),
+            variant_audit = [sys.executable, str(SLIDEFLOW), "audit", "--deck", str(tested_deck),
                     "--plan", str(tested_plan), "--template", str(tested_template), "--render-dir", str(work / f"{label}-preview"),
-                    "--out", str(qa_path), "--min-font-pt", "9"], checks)
+                    "--out", str(qa_path), "--min-font-pt", "9"]
+            if label == "package-collisions":
+                variant_audit += ["--build-report", str(work / "collision-build.json")]
+            execute(f"real render and audit for {label}", variant_audit, checks)
             rendered_report = load(qa_path)
+            if label == "package-collisions":
+                comparison = rendered_report["structural"]["native_comparison"]
+                assert comparison["status"] == "bound"
+                assert comparison["verified_source_shape_reference_count"] == comparison["expected_source_shape_reference_count"] == 1
+                assert len(comparison["post_save_native_checks"]) == 3
+                checks.append({"name": "audit binds native migration and source_shape verification to exact deck and plan", "passed": True})
             assert rendered_report["structural"]["status"] == "passed"
             assert rendered_report["geometry"]["status"] != "failed"
             assert rendered_report["render"]["status"] == "rendered"
@@ -561,7 +570,34 @@ def main() -> int:
     parser.add_argument("--report", help="Optional real selftest report path outside the Skill directory")
     parser.add_argument("--artifacts", help="Optional new directory for synthetic rendered artifacts; forbidden inside the Skill")
     parser.add_argument("--skip-render", action="store_true", help="Explicitly skip real LibreOffice integration; reported as skipped")
+    parser.add_argument("--prepare-fixtures", action="store_true", help="Prepare and retain explicit synthetic fixtures separately, without full verification")
+    parser.add_argument("--fixtures-dir", help="New directory outside the Skill for retained fixtures when --prepare-fixtures is used")
     args = parser.parse_args()
+    if args.prepare_fixtures:
+        if not args.fixtures_dir:
+            parser.error("--prepare-fixtures requires --fixtures-dir")
+        root = Path(args.fixtures_dir).resolve()
+        skill_root = SCRIPT_DIR.parent.resolve()
+        if root == Path(root.anchor) or root == skill_root or skill_root in root.parents or root.exists():
+            parser.error("Fixture directory must be a new, non-root directory outside the Skill")
+        checks = []
+        root.mkdir(parents=True)
+        input_dir, pdf, template, figure = make_inputs(root)
+        work = root / "work"
+        dump(work / "plan.json", make_plan("SYNTHETIC-SELFTEST-NOT-A-FORMAL-CASE", figure))
+        execute("prepare explicit synthetic inventory", [sys.executable, str(SLIDEFLOW), "probe",
+                "--input-dir", str(input_dir), "--work-dir", str(work), "--output-dir", str(root / "partial-output")], checks)
+        record = {"status": "prepared", "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                  "scope": "Explicitly synthetic fixture preparation only; not organizer input, execution, peer review or a score.",
+                  "input_dir": str(input_dir), "work_dir": str(work), "root": str(root), "checks": checks,
+                  "isolated_runner_usage": "python3 -S -I scripts/stdlib_selftest.py --input-dir PREPARED/input --work-dir PREPARED/work --output-dir PREPARED/stdlib-output --report PREPARED/stdlib-report.json"}
+        dump(root / "prepared.json", record)
+        if args.report:
+            dump(Path(args.report), record)
+        print(json.dumps(record, ensure_ascii=False, indent=2))
+        return 0
+    if args.fixtures_dir:
+        parser.error("--fixtures-dir is meaningful only with --prepare-fixtures")
     checks: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="academic-slide-selftest-") as temporary:
         root = Path(temporary)

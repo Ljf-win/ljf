@@ -21,15 +21,29 @@ from typing import Any
 import zipfile
 from xml.etree import ElementTree as ET
 
-from pptx import Presentation
-from pptx.chart.data import CategoryChartData, XyChartData
-from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
-from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
-from pptx.enum.text import MSO_AUTO_SIZE, PP_ALIGN
-from pptx.util import Emu, Pt
-from pptx.opc.package import PartFactory
-from pptx.opc.packuri import PackURI
+try:
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData, XyChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
+    from pptx.enum.text import MSO_AUTO_SIZE, PP_ALIGN
+    from pptx.util import Emu, Pt
+    from pptx.opc.package import PartFactory
+    from pptx.opc.packuri import PackURI
+    PYTHON_PPTX_AVAILABLE = True
+    PYTHON_PPTX_IMPORT_ERROR = None
+except ImportError as import_error:
+    # Function bodies retain the proven python-pptx implementation, but importing
+    # this CLI must also work with Python's standard library alone.
+    PYTHON_PPTX_AVAILABLE = False
+    PYTHON_PPTX_IMPORT_ERROR = f"{type(import_error).__name__}: {import_error}"
+    Presentation = None
+
+# Trusted sibling modules must be discoverable even under python -I isolation.
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 
 def now() -> str:
@@ -820,6 +834,19 @@ def verify_requested_visual(visual: dict[str, Any], source_slide: Any | None,
 
 
 def build(args: argparse.Namespace) -> int:
+    backend = getattr(args, "backend", "auto")
+    if backend == "stdlib" or (backend == "auto" and not PYTHON_PPTX_AVAILABLE):
+        from oxml_deck import build_deck
+        report = build_deck(args.plan, args.template, args.mode, args.output, args.report, args.start_deck)
+        report["backend_selection"] = {"requested": backend, "selected": "stdlib_ooxml",
+                                       "python_pptx_import_error": PYTHON_PPTX_IMPORT_ERROR}
+        dump(args.report, report)
+        print(json.dumps({"status": "built", "backend": "stdlib_ooxml", "output": report["output"],
+                          "sha256": report["output_sha256"], "slides": report["saved_slide_count"],
+                          "fallbacks": len(report.get("fallbacks", [])), "report": str(Path(args.report).resolve())}, ensure_ascii=False, indent=2))
+        return 0
+    if not PYTHON_PPTX_AVAILABLE:
+        raise RuntimeError("python-pptx was explicitly required but is unavailable; use --backend stdlib deliberately if its supported objects fit the validated plan")
     plan_path = Path(args.plan).resolve()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     template_path = Path(args.template).resolve() if args.template else None
@@ -840,11 +867,13 @@ def build(args: argparse.Namespace) -> int:
         template_size = source_size
     report: dict[str, Any] = {
         "schema_version": "academic-slide-evidence/build/v1", "created_at": now(), "case_id": plan.get("case_id", ""),
+        "status": "built", "plan": str(plan_path), "plan_sha256": sha256(plan_path),
         "mode": mode, "template": str(template_path) if template_path else None,
         "template_sha256": sha256(template_path) if template_path else None,
         "starting_deck": str(start_path) if start_path else None,
         "starting_deck_sha256": sha256(start_path) if start_path else None,
-        "slide_size_emu": template_size, "fallbacks": [], "layout_choices": [], "slides": [],
+        "slide_size_emu": template_size, "fallbacks": [], "layout_choices": [], "slides": [], "backend": "python-pptx",
+        "backend_selection": {"requested": backend, "selected": "python-pptx"},
         "notes": ["Scientific claims are authored and source-checked separately; build success does not certify science or visual quality."],
     }
     report["presentation_reference_cleanup"] = remove_all_slides(presentation)
@@ -1053,15 +1082,24 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--mode", choices=("from_template", "adapt_start_deck"), default="from_template")
     root.add_argument("--output", required=True)
     root.add_argument("--report", required=True)
+    root.add_argument("--backend", choices=("auto", "python-pptx", "stdlib"), default="auto",
+                      help="Prefer the existing engine in auto; stdlib has no third-party imports but currently preserves rather than creates new charts")
     return root
 
 
 def main() -> int:
+    args = None
     try:
         args = parser().parse_args()
         return build(args)
     except Exception as exc:
-        print(json.dumps({"status": "failed", "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False), file=sys.stderr)
+        failure = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        if args is not None and getattr(args, "report", None):
+            try:
+                dump(args.report, failure)
+            except Exception as report_error:
+                failure["report_error"] = str(report_error)
+        print(json.dumps(failure, ensure_ascii=False), file=sys.stderr)
         return 2
 
 

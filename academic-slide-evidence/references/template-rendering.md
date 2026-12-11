@@ -4,7 +4,7 @@
 
 先用 `inspect-pptx` 记录：slide size、每个 master/layout 的 name、partname、placeholder `idx/type/geometry`、现有页关系链、notes、原生表格/图表、master/layout/theme 部件哈希，以及从 master/layout 关系图可达的媒体、图表和工作簿哈希。示例页独有且将删除的素材不要求保留，模板继承链引用资源不得被替换。
 
-`from_template` 必须以实际模板 PPTX 为 `Presentation(template)` 的底稿，删除模板示例页但保留母版与版式，通过 `slides.add_slide(actual_layout)` 新建页面。不得新建空白默认 Presentation 后复制主题色，也不得把模板渲染图铺成背景。
+`from_template` 优先以实际模板 PPTX 为 `Presentation(template)` 的底稿，删除模板示例页但保留母版与版式，通过 `slides.add_slide(actual_layout)` 新建页面。无 `python-pptx` 时，标准库后端直接以实际模板 ZIP/OPC 包为底稿，删除示例页的展示引用并注册新 slide，写入真实 layout placeholder；须比对 master/layout/theme 及继承链资源的字节哈希。任何后端都不得新建空白默认 Presentation 后复制主题色，也不得把模板渲染图铺成背景。
 
 `adapt_start_deck` 同时保留两个来源的证据：目标模板哈希和起始 deck 哈希。每页 `source_slide` 指向真实源页。编译器将原生图片、表格、图表、组合、连接符、OLE/媒体及其关系复制到目标页，图表数据与关联工作簿随 OPC 关系图保存；文本由审阅后的目标占位符承接，避免旧文本与新文本重叠。迁移报告逐对象记录保留或排除原因，不用“形状总数相近”代替图表类别、系列顺序和工作簿检查。
 

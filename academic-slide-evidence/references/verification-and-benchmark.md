@@ -41,3 +41,15 @@
 6. `finalize` 写出 `result.json`、`delivery_manifest.json`、`reproducibility.json`。
 
 任何修订都回到 `plan.json` 重跑 3–6；不直接修改导出 PDF 或 PNG。`reproducibility.json` 的哈希把记录绑定到确切 deck/PDF/PNG，替换其中任一文件后哈希失配即为未复现。
+
+## 4. 标准库备用路径的合成回归
+
+`stdlib_selftest.py --input-dir PREPARED/input --work-dir PREPARED/work --output-dir DIR --report FILE` 使用 `python3 -S -I` 隔离第三方包。`selftest.py --prepare-fixtures --fixtures-dir PREPARED` 只在依赖完整的开发环境准备同名合成夹具，二者不混为同一运行条件。
+
+本地完成的验证包括：
+
+- 常规原后端套件 `synthetic-selftest-v21.json`：57 项通过，0 失败、0 跳过，含真实图表、原生迁移、跨包冲突和实际 PDF/PNG/联系表；迁移审计核对 plan/PPTX 哈希并绑定构建报告。
+- 隔离标准库套件 `synthetic-selftest-stdlib-v6.json`：8 项通过，0 失败、0 跳过。实际构建和复核的四页 PPTX 使用真实模板继承；`python-pptx`、Pillow、jsonschema 在该隔离进程中不可导入；最终 PPTX 真实导出 PDF/PNG/联系表，绑定实际逐页审核记录后结果为 `complete`。标准库拒绝新建原生图表并写出失败报告的反向用例通过，属于工具边界验证而不是成品缺失。
+- 原生迁移定点：在无第三方包条件下，从起始 deck 迁移源图表、表格和工作簿，并使用绑定构建报告的真实审计；检查关系映射、对象数量、数据和工作簿以及实际渲染。
+
+合成夹具准备依赖单独安装在开发目录，未被隔离子进程加载。隔离报告中的“第三方包缺失”仅指 `-S -I` 进程不加载这些包，不是对隐藏评测环境的推断。实际逐页审阅有 deck 哈希绑定的开发记录，且只覆盖本地合成材料，不是对正式案例或真实科研论文的同行评议。以上测试不证明 3 个固定案例的正确性、基础 Agent 增益或平台得分。

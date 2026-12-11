@@ -17,14 +17,21 @@ from pathlib import Path
 import posixpath
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
 import zipfile
+import zlib
 from typing import Any, Iterable
 from xml.etree import ElementTree as ET
+
+# Resolve only the packaged sibling module, including in isolated Python runs.
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 SCHEMA_VERSION = "academic-slide-evidence/v1"
 EMU_PER_INCH = 914400
@@ -145,6 +152,22 @@ def source_text_from_pptx(path: Path) -> list[str]:
             pages.append("\n".join(texts))
         SOURCE_PAGE_CACHE[key] = pages
         return pages
+    except ImportError:
+        # Inventory must work even in the dependency-free evaluation runtime.
+        pages = []
+        with zipfile.ZipFile(path) as archive:
+            presentation = ET.fromstring(archive.read("ppt/presentation.xml"))
+            relationships = {rel.get("Id"): rel for rel in ET.fromstring(archive.read("ppt/_rels/presentation.xml.rels"))}
+            presentation_ns = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+            rel_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+            for slide_id in presentation.findall(f"./{presentation_ns}sldIdLst/{presentation_ns}sldId"):
+                relationship = relationships[slide_id.get(rel_ns + "id")]
+                part = posixpath.normpath(posixpath.join("ppt", relationship.get("Target", "")))
+                slide_root = ET.fromstring(archive.read(part))
+                pages.append("\n".join("".join(node.text or "" for node in slide_root.iter(
+                    "{http://schemas.openxmlformats.org/drawingml/2006/main}t")).splitlines()))
+        SOURCE_PAGE_CACHE[key] = pages
+        return pages
     except Exception as exc:
         raise RuntimeError(f"Cannot extract PPTX text: {path}: {exc}") from exc
 
@@ -225,10 +248,23 @@ def template_referenced_assets(archive: zipfile.ZipFile, names: set[str]) -> set
 
 def inspect_presentation(path: str | Path) -> dict[str, Any]:
     deck = Path(path).resolve()
-    report: dict[str, Any] = {"file": str(deck), "sha256": sha256_file(deck), "inspected_at": utc_now()}
+    try:
+        import pptx  # noqa: F401
+    except ImportError as exc:
+        if exc.name not in ("pptx", "pptx.opc", "pptx.opc.package"):
+            raise
+        from oxml_deck import inspect_pptx
+        report = inspect_pptx(deck)
+        report["inspection_backend"] = "stdlib_ooxml"
+        report["inspection_limits"] = (
+            "Full OOXML part/relationship, placeholder, text, geometry and notes inspection; "
+            "PowerPoint application-level repair behavior and unrendered font metrics are not inferred."
+        )
+        return report
+    report: dict[str, Any] = {"file": str(deck), "sha256": sha256_file(deck), "inspected_at": utc_now(),
+                              "inspection_backend": "python-pptx"}
     try:
         from pptx import Presentation
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
         presentation = Presentation(str(deck))
         report.update({
             "status": "ok", "slide_width_emu": presentation.slide_width,
@@ -771,8 +807,315 @@ def command_inspect_pptx(args: argparse.Namespace) -> int:
     return 0 if report.get("status") == "ok" and report.get("package_test") == "ok" else 2
 
 
+def decode_png_rgb(data: bytes) -> tuple[int, int, bytes]:
+    """Decode non-interlaced 8-bit PNG produced by Poppler, using only the stdlib."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Not a PNG")
+    position, compressed, palette, header = 8, bytearray(), b"", None
+    while position + 12 <= len(data):
+        length = struct.unpack(">I", data[position:position + 4])[0]
+        if length > len(data) - position - 12:
+            raise ValueError("Truncated PNG chunk")
+        kind = data[position + 4:position + 8]
+        body = data[position + 8:position + 8 + length]
+        received_crc = struct.unpack(">I", data[position + 8 + length:position + 12 + length])[0]
+        if zlib.crc32(kind + body) & 0xFFFFFFFF != received_crc:
+            raise ValueError("PNG chunk CRC mismatch")
+        position += length + 12
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"PLTE":
+            palette = body
+        elif kind == b"IDAT":
+            compressed.extend(body)
+        elif kind == b"IEND":
+            break
+    if header is None:
+        raise ValueError("PNG IHDR missing")
+    width, height, depth, color, compression, filtering, interlace = header
+    if depth != 8 or compression != 0 or filtering != 0 or interlace != 0 or color not in (0, 2, 3, 4, 6):
+        raise ValueError("Unsupported PNG; Poppler 8-bit non-interlaced PNG is required")
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+    stride, expected_size = width * channels, (width * channels + 1) * height
+    raw = zlib.decompress(bytes(compressed))
+    if len(raw) != expected_size:
+        raise ValueError("PNG raster length mismatch")
+    decoded = bytearray(width * height * channels)
+    for row_index in range(height):
+        source = row_index * (stride + 1)
+        mode, start = raw[source], row_index * stride
+        previous = (row_index - 1) * stride
+        for x in range(stride):
+            value, left, above = raw[source + x + 1], decoded[start + x - channels] if x >= channels else 0, decoded[previous + x] if row_index else 0
+            upper_left = decoded[previous + x - channels] if row_index and x >= channels else 0
+            if mode == 1:
+                value = (value + left) & 255
+            elif mode == 2:
+                value = (value + above) & 255
+            elif mode == 3:
+                value = (value + (left + above) // 2) & 255
+            elif mode == 4:
+                estimate = left + above - upper_left
+                dl, da, dul = abs(estimate - left), abs(estimate - above), abs(estimate - upper_left)
+                predictor = left if dl <= da and dl <= dul else above if da <= dul else upper_left
+                value = (value + predictor) & 255
+            elif mode != 0:
+                raise ValueError("Unknown PNG row filter")
+            decoded[start + x] = value
+    rgb = bytearray(width * height * 3)
+    for index in range(width * height):
+        if color == 3:
+            palette_offset = decoded[index] * 3
+            if palette_offset + 2 >= len(palette):
+                raise ValueError("PNG palette index outside PLTE")
+            values = palette[palette_offset:palette_offset + 3]
+        elif color in (0, 4):
+            values = bytes((decoded[index * channels],)) * 3
+        else:
+            values = decoded[index * channels:index * channels + 3]
+        rgb[index * 3:index * 3 + 3] = values
+    return width, height, bytes(rgb)
+
+
+def stdlib_contact_sheet(pdf: Path, pdftoppm: str, destination: Path) -> dict[str, Any]:
+    """Build an honest contact sheet from real PDF rasterization, without Pillow."""
+    command, png_files = None, []
+    with tempfile.TemporaryDirectory(prefix="slideflow-thumbnails-") as directory:
+        thumbnail_prefix = Path(directory) / "thumb"
+        command = [pdftoppm, "-png", "-r", "72", "-scale-to-x", "480", "-scale-to-y", "270", str(pdf), str(thumbnail_prefix)]
+        completed = run_command(command, timeout=180)
+        if completed["returncode"] != 0:
+            raise RuntimeError("Real PDF thumbnail generation failed: " + str(completed.get("stderr") or completed.get("error")))
+        png_files = sorted(Path(directory).glob("thumb-*.png"), key=lambda path: int(re.fullmatch(r"thumb-(\d+)\.png", path.name).group(1)))
+        pages = [(index, *decode_png_rgb(path.read_bytes())) for index, path in enumerate(png_files, 1)]
+    if not pages:
+        raise RuntimeError("Poppler produced no contact-sheet thumbnails")
+    columns = min(3, len(pages))
+    rows = (len(pages) + columns - 1) // columns
+    sheet_width, sheet_height = columns * 500, rows * 300
+    canvas = bytearray(b"\xff" * sheet_width * sheet_height * 3)
+    blank_pages = []
+    for offset, (page, width, height, pixels) in enumerate(pages):
+        dark_pixels = sum(min(pixels[index:index + 3]) < 245 for index in range(0, len(pixels), 3))
+        if dark_pixels < max(10, width * height // 1000):
+            blank_pages.append(page)
+        x_0, y_0 = (offset % columns) * 500 + 10, (offset // columns) * 300 + 24
+        for row_index in range(height):
+            start = ((y_0 + row_index) * sheet_width + x_0) * 3
+            source = row_index * width * 3
+            canvas[start:start + width * 3] = pixels[source:source + width * 3]
+        # Small deterministic 5x7 raster labels; only the page number is rendered here.
+        glyphs = {"S": "01111 10000 10000 01110 00001 00001 11110", "L": "10000 10000 10000 10000 10000 10000 11111",
+                  "I": "11111 00100 00100 00100 00100 00100 11111", "D": "11110 10001 10001 10001 10001 10001 11110",
+                  "E": "11111 10000 10000 11110 10000 10000 11111", " ": "00000 00000 00000 00000 00000 00000 00000"}
+        for digit in "0123456789":
+            glyphs[digit] = {0: "01110 10001 10011 10101 11001 10001 01110", 1: "00100 01100 00100 00100 00100 00100 01110",
+                2: "01110 10001 00001 00010 00100 01000 11111", 3: "11110 00001 00001 01110 00001 00001 11110",
+                4: "00010 00110 01010 10010 11111 00010 00010", 5: "11111 10000 10000 11110 00001 00001 11110",
+                6: "00110 01000 10000 11110 10001 10001 01110", 7: "11111 00001 00010 00100 01000 01000 01000",
+                8: "01110 10001 10001 01110 10001 10001 01110", 9: "01110 10001 10001 01111 00001 00010 01100"}[int(digit)]
+        for character_offset, character in enumerate(f"SLIDE {page}"):
+            for row, bits in enumerate(glyphs[character].split()):
+                for column, bit in enumerate(bits):
+                    if bit == "0":
+                        continue
+                    for dy in range(2):
+                        for dx in range(2):
+                            position = (((offset // columns) * 300 + 5 + row * 2 + dy) * sheet_width +
+                                        (offset % columns) * 500 + 10 + character_offset * 12 + column * 2 + dx) * 3
+                            canvas[position:position + 3] = b"\0\0\0"
+    scanlines = bytearray()
+    for row in range(sheet_height):
+        scanlines.extend(b"\0")
+        scanlines.extend(canvas[row * sheet_width * 3:(row + 1) * sheet_width * 3])
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    encoded = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", sheet_width, sheet_height, 8, 2, 0, 0, 0)) +
+               chunk(b"IDAT", zlib.compress(bytes(scanlines), 6)) + chunk(b"IEND", b""))
+    destination.write_bytes(encoded)
+    # Verify that every emitted row can be read back before binding its hash.
+    decoded_width, decoded_height, _ = decode_png_rgb(encoded)
+    if (decoded_width, decoded_height) != (sheet_width, sheet_height):
+        raise RuntimeError("Contact-sheet PNG round-trip failed")
+    return {"backend": "stdlib_png", "page_count": len(pages), "thumbnail_command": command,
+            "blank_page_candidates": blank_pages}
+
+
+def audit_ooxml_saved_slides(report: dict[str, Any], plan: dict[str, Any], min_font_pt: float) -> tuple[int, dict[str, list[list[int]]]]:
+    """Audit saved OOXML directly; no third-party presentation object is required."""
+    inspection = report["structural"]["inspection"]
+    slides = inspection.get("slides", [])
+    title_positions: dict[str, list[list[int]]] = {}
+    for slide_number, slide in enumerate(slides, 1):
+        layout_name = slide.get("layout_name", "")
+        for shape in slide.get("shapes", []):
+            if shape.get("hidden"):
+                continue
+            geometry = shape.get("geometry")
+            if not geometry or any(geometry.get(key) is None for key in ("left", "top", "width", "height")):
+                report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.get("name"),
+                    "severity": "warning", "issue": "geometry_unresolved_by_ooxml_inspector",
+                    "note": "This cannot be certified by shape XML alone; inspect the actual render."})
+            else:
+                left, top, width, height = (int(geometry[key]) for key in ("left", "top", "width", "height"))
+                if left < -1000 or top < -1000 or left + width > int(inspection.get("slide_width_emu", 0)) + 1000 \
+                        or top + height > int(inspection.get("slide_height_emu", 0)) + 1000:
+                    report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.get("name"),
+                                                           "severity": "error", "issue": "outside_slide_bounds"})
+            if shape.get("placeholder_type") in ("title", "ctrTitle"):
+                if geometry:
+                    title_positions.setdefault(layout_name, []).append([slide_number] + [int(geometry[key]) for key in ("left", "top", "width", "height")])
+            for run in shape.get("font_runs", []):
+                if float(run["size_pt"]) < min_font_pt and norm(run.get("text")):
+                    issue = "table_cell_font_below_requested_floor" if shape.get("has_table") else "explicit_font_below_requested_floor"
+                    report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.get("name"),
+                        "severity": "warning", "issue": issue, "font_pt": run["size_pt"], "text": norm(run.get("text"))[:120]})
+        for picture in slide.get("pictures", []):
+            pixels = picture.get("native_pixels")
+            geometry = picture.get("geometry")
+            if not pixels or not geometry:
+                report["warnings"].append(f"Slide {slide_number} picture {picture.get('name')}: inspect aspect ratio in real render; intrinsic PNG/JPEG dimensions unavailable")
+                continue
+            crop = picture["crop_percentages"]
+            visible_width = pixels[0] * max(0.0, 1.0 - crop["left"] - crop["right"])
+            visible_height = pixels[1] * max(0.0, 1.0 - crop["top"] - crop["bottom"])
+            if visible_width <= 0 or visible_height <= 0 or int(geometry["width"]) <= 0 or int(geometry["height"]) <= 0:
+                report["geometry"]["findings"].append({"slide": slide_number, "shape": picture["name"],
+                                                       "severity": "error", "issue": "degenerate_picture_crop"})
+                continue
+            distortion = abs((int(geometry["width"]) / int(geometry["height"])) / (visible_width / visible_height) - 1)
+            if distortion > 0.025:
+                report["geometry"]["findings"].append({"slide": slide_number, "shape": picture["name"],
+                    "severity": "error", "issue": "picture_aspect_distortion", "relative_error": round(distortion, 5)})
+        if plan and slide_number <= len(plan.get("slides", [])):
+            expected_notes = norm(plan["slides"][slide_number - 1].get("notes"))
+            if expected_notes and expected_notes not in norm(slide.get("notes_text")):
+                report["structural"]["status"] = "failed"
+                report["warnings"].append(f"Slide {slide_number} speaker notes missing or stale")
+    reporting_shapes = []
+    for slide_number, slide in enumerate(slides, 1):
+        visible = [shape for shape in slide.get("shapes", []) if not shape.get("hidden") and shape.get("geometry")
+                   and (norm(shape.get("text")) or shape.get("has_table") or shape.get("has_chart") or shape.get("object_type") == "pic")]
+        for first_index, first in enumerate(visible):
+            first_box = first["geometry"]
+            for second in visible[first_index + 1:]:
+                second_box = second["geometry"]
+                left = max(int(first_box["left"]), int(second_box["left"]))
+                top = max(int(first_box["top"]), int(second_box["top"]))
+                right = min(int(first_box["left"] + first_box["width"]), int(second_box["left"] + second_box["width"]))
+                bottom = min(int(first_box["top"] + first_box["height"]), int(second_box["top"] + second_box["height"]))
+                if right <= left or bottom <= top:
+                    continue
+                smaller = min(int(first_box["width"] * first_box["height"]), int(second_box["width"] * second_box["height"]))
+                ratio = (right - left) * (bottom - top) / smaller if smaller else 0
+                if ratio > 0.15:
+                    report["geometry"]["findings"].append({"slide": slide_number, "shapes": [first["name"], second["name"]],
+                        "severity": "error" if ratio > 0.80 else "warning", "issue": "possible_content_overlap",
+                        "intersection_over_smaller_shape": round(ratio, 4),
+                        "note": "Inspect the actual render; source-migration overlap or inherited labels need Agent review"})
+    return len(slides), title_positions
+
+
+def bind_build_report(args: argparse.Namespace, plan: dict[str, Any], plan_path: Path | None,
+                      deck: Path, inspection: dict[str, Any]) -> dict[str, Any]:
+    """Bind, rather than invent, the compiler's source-to-saved native verification."""
+    migration_required = any(slide.get("source_slide") or any(visual.get("source_shape") is not None
+                         for visual in slide.get("visuals", [])) for slide in plan.get("slides", []))
+    candidates = [Path(args.build_report).resolve()] if getattr(args, "build_report", None) else []
+    if plan_path is not None and plan_path.name == "plan.json" and not candidates:
+        conventional = plan_path.parent / "build.json"
+        if conventional.is_file():
+            candidates.append(conventional.resolve())
+    if not candidates:
+        result = {"status": "not_supplied",
+                  "scope": "Audit inspected the final PPTX structure. No hash-bound compiler report was supplied."}
+        if migration_required:
+            result.update({"status": "failed", "error": "adapt_start_deck requires --build-report with post-save native-object verification"})
+        return result
+    build = json_load(candidates[0])
+    result: dict[str, Any] = {"status": "bound", "build_report": str(candidates[0]),
+                              "compiler_backend": build.get("backend", "legacy_python-pptx"),
+                              "scope": "This record binds the compiler's post-save source-object comparison to the deck and plan; it is not a second independent source artifact comparison."}
+    errors = []
+    if build.get("status", "built" if build.get("completed_at") else None) != "built":
+        errors.append("Build report does not describe a completed build")
+    if build.get("output_sha256") != sha256_file(deck):
+        errors.append("Build-report output_sha256 differs from the audited PPTX; rebuild and rerun the build report")
+    if build.get("plan_sha256"):
+        if build["plan_sha256"] != sha256_file(plan_path or "missing-plan"):
+            errors.append("Build-report plan_sha256 differs from the audited source plan")
+    else:
+        result["plan_binding"] = "legacy report has no plan hash; notes, objects and deck hash are checked, but full plan identity requires rebuilding"
+    if int(build.get("saved_slide_count", -1)) != int(inspection.get("slide_count", -2)):
+        errors.append("Saved slide count differs between build report and final PPTX inspection")
+    if getattr(args, "template", None) and build.get("template_sha256"):
+        template = Path(args.template).resolve()
+        if not template.is_file() or sha256_file(template) != build["template_sha256"]:
+            errors.append("The audited template differs from the build-report template hash")
+    starting = build.get("starting_deck")
+    if starting:
+        start_path = Path(starting)
+        result["starting_deck_sha256"] = build.get("starting_deck_sha256")
+        if start_path.is_file():
+            if sha256_file(start_path) != build.get("starting_deck_sha256"):
+                errors.append("The current starting deck differs from its hash-bound build input")
+            else:
+                result["starting_deck_available_and_hash_matches"] = True
+        else:
+            result["starting_deck_verification"] = "source path unavailable during audit; compiler evidence has been bound but not rederived"
+    if starting and build.get("mode"):
+        result["mode"] = build["mode"]
+    saved_by_number = {int(item.get("slide_number", 0)): item for item in inspection.get("slides", [])}
+    stdlib_checks = list(build.get("roundtrip_validation", {}).get("native_migration_checks", []))
+    for check in stdlib_checks:
+        if check.get("status") not in ("verified", "structure_and_relationships_verified"):
+            errors.append(f"Slide {check.get('slide_number')} has an unverified stdlib native-object migration")
+    expected_reference_count = 0
+    bound_reference_count = 0
+    post_save_checks = []
+    for number, slide in enumerate(plan.get("slides", []), 1):
+        actual = saved_by_number.get(number, {})
+        if len(slide.get("charts", [])) > actual.get("native_chart_count", 0):
+            errors.append(f"Slide {number} has fewer saved native charts than the plan")
+        if len(slide.get("tables", [])) > actual.get("native_table_count", 0):
+            errors.append(f"Slide {number} has fewer saved native tables than the plan")
+        compiled_slide = next((item for item in build.get("slides", []) if int(item.get("slide_number", 0)) == number), {})
+        for check in compiled_slide.get("post_save_native_verification", []):
+            post_save_checks.append({"slide": number, **check})
+            if check.get("status") != "verified":
+                errors.append(f"Slide {number} has an unresolved post-save native migration mismatch")
+        for visual in slide.get("visuals", []):
+            if visual.get("source_shape") is None:
+                continue
+            expected_reference_count += 1
+            reference = next((item for item in compiled_slide.get("objects", [])
+                              if (item.get("source_shape") is not None or item.get("source_shape_id") is not None or item.get("source_shape_name")) and
+                              str(item.get("status", "")).startswith("verified") and
+                              (str(item.get("source_shape_id", "")) == str(visual["source_shape"]) or
+                               str(item.get("source_shape_name", "")) == str(visual["source_shape"]))), None)
+            if reference is None:
+                errors.append(f"Slide {number} source_shape {visual['source_shape']!r} lacks a verified compiler migration reference")
+            else:
+                bound_reference_count += 1
+        for record in compiled_slide.get("migration", {}).get("native_migration_checks", []):
+            if record.get("status") not in ("verified", "structure_and_relationships_verified"):
+                errors.append(f"Slide {number} has an unverified stdlib native-object migration")
+        if len(compiled_slide.get("objects", [])) == 0 and len(build.get("slides", [])) == 0:
+            errors.append(f"Slide {number} is absent from the build report")
+    result.update({"plan_sha256": build.get("plan_sha256"), "deck_sha256": build.get("output_sha256"),
+                   "post_save_native_checks": post_save_checks + stdlib_checks,
+                   "verified_source_shape_reference_count": bound_reference_count,
+                   "expected_source_shape_reference_count": expected_reference_count})
+    if migration_required and build.get("mode") != "adapt_start_deck":
+        errors.append("The plan requires source-deck adaptation but the bound compiler mode differs")
+    if migration_required and not any(item.get("migration") for item in build.get("slides", [])):
+        errors.append("The plan requires adaptation but no migration ledger is present")
+    if errors:
+        result.update({"status": "failed", "errors": errors})
+    return result
+
+
 def command_audit(args: argparse.Namespace) -> int:
-    from pptx import Presentation
     deck = Path(args.deck).resolve()
     plan_path = Path(args.plan).resolve() if args.plan else None
     plan = json_load(plan_path) if plan_path else {}
@@ -809,48 +1152,65 @@ def command_audit(args: argparse.Namespace) -> int:
     report["structural"]["inspection"] = inspection
     if inspection.get("status") != "ok" or inspection.get("package_test") != "ok":
         report["structural"]["status"] = "failed"
+        for key in ("error", "package_error"):
+            if inspection.get(key):
+                report["warnings"].append(f"PPTX inspection {key}: {inspection[key]}")
     else:
         report["structural"]["status"] = "passed"
-    presentation = Presentation(str(deck))
-    expected_slides = len(plan.get("slides", [])) if plan else None
-    if expected_slides is not None and len(presentation.slides) != expected_slides:
+    if inspection.get("inspection_backend") == "stdlib_ooxml":
+        saved_slide_count, title_positions = audit_ooxml_saved_slides(report, plan, args.min_font_pt)
+    else:
+        try:
+            from pptx import Presentation
+            presentation = Presentation(str(deck))
+        except ImportError:
+            report["structural"]["status"] = "failed"
+            raise RuntimeError("Inspection backend and available presentation readers disagree; audit cannot certify this deck")
+        saved_slide_count = len(presentation.slides)
+        slide_width, slide_height = int(presentation.slide_width), int(presentation.slide_height)
+        title_positions = {}
+        for slide_number, slide in enumerate(presentation.slides, 1):
+            report["geometry"]["findings"].extend(picture_audit(slide, slide_number))
+            report["geometry"]["findings"].extend(overlap_audit(slide, slide_number))
+            title = slide.shapes.title
+            layout_name = slide.slide_layout.name
+            if title is not None:
+                title_positions.setdefault(layout_name, []).append([slide_number, int(title.left), int(title.top), int(title.width), int(title.height)])
+            for shape in slide.shapes:
+                if int(shape.left) < -1000 or int(shape.top) < -1000 or int(shape.left + shape.width) > slide_width + 1000 or int(shape.top + shape.height) > slide_height + 1000:
+                    report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "error", "issue": "outside_slide_bounds"})
+                if getattr(shape, "has_text_frame", False):
+                    for paragraph in shape.text_frame.paragraphs:
+                        for run in paragraph.runs:
+                            if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
+                                report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
+                                    "issue": "explicit_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
+                if getattr(shape, "has_table", False):
+                    for row in shape.table.rows:
+                        for cell in row.cells:
+                            for paragraph in cell.text_frame.paragraphs:
+                                for run in paragraph.runs:
+                                    if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
+                                        report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
+                                            "issue": "table_cell_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
+            if plan and slide_number <= len(plan.get("slides", [])):
+                expected_notes = norm(plan["slides"][slide_number - 1].get("notes"))
+                if expected_notes:
+                    notes_text = ""
+                    if getattr(slide, "has_notes_slide", False):
+                        notes_text = slide.notes_slide.notes_text_frame.text
+                    if norm(expected_notes) not in norm(notes_text):
+                        report["structural"]["status"] = "failed"
+                        report["warnings"].append(f"Slide {slide_number} speaker notes missing or stale")
+    report["structural"]["native_comparison"] = bind_build_report(args, plan, plan_path, deck, inspection)
+    if report["structural"]["native_comparison"].get("status") == "failed":
         report["structural"]["status"] = "failed"
-        report["warnings"].append(f"PPTX slide count {len(presentation.slides)} != plan {expected_slides}")
-    slide_width, slide_height = int(presentation.slide_width), int(presentation.slide_height)
-    title_positions: dict[str, list[list[int]]] = {}
-    for slide_number, slide in enumerate(presentation.slides, 1):
-        report["geometry"]["findings"].extend(picture_audit(slide, slide_number))
-        report["geometry"]["findings"].extend(overlap_audit(slide, slide_number))
-        title = slide.shapes.title
-        layout_name = slide.slide_layout.name
-        if title is not None:
-            title_positions.setdefault(layout_name, []).append([slide_number, int(title.left), int(title.top), int(title.width), int(title.height)])
-        for shape in slide.shapes:
-            if int(shape.left) < -1000 or int(shape.top) < -1000 or int(shape.left + shape.width) > slide_width + 1000 or int(shape.top + shape.height) > slide_height + 1000:
-                report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "error", "issue": "outside_slide_bounds"})
-            if getattr(shape, "has_text_frame", False):
-                for paragraph in shape.text_frame.paragraphs:
-                    for run in paragraph.runs:
-                        if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
-                            report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
-                                "issue": "explicit_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
-            if getattr(shape, "has_table", False):
-                for row in shape.table.rows:
-                    for cell in row.cells:
-                        for paragraph in cell.text_frame.paragraphs:
-                            for run in paragraph.runs:
-                                if run.font.size is not None and run.font.size.pt < args.min_font_pt and norm(run.text):
-                                    report["geometry"]["findings"].append({"slide": slide_number, "shape": shape.name, "severity": "warning",
-                                        "issue": "table_cell_font_below_requested_floor", "font_pt": run.font.size.pt, "text": norm(run.text)[:120]})
-        if plan and slide_number <= len(plan.get("slides", [])):
-            expected_notes = norm(plan["slides"][slide_number - 1].get("notes"))
-            if expected_notes:
-                notes_text = ""
-                if getattr(slide, "has_notes_slide", False):
-                    notes_text = slide.notes_slide.notes_text_frame.text
-                if norm(expected_notes) not in norm(notes_text):
-                    report["structural"]["status"] = "failed"
-                    report["warnings"].append(f"Slide {slide_number} speaker notes missing or stale")
+        comparison = report["structural"]["native_comparison"]
+        report["warnings"].extend(comparison.get("errors", [comparison.get("error", "Native comparison failed")]))
+    expected_slides = len(plan.get("slides", [])) if plan else None
+    if expected_slides is not None and saved_slide_count != expected_slides:
+        report["structural"]["status"] = "failed"
+        report["warnings"].append(f"PPTX slide count {saved_slide_count} != plan {expected_slides}")
     report["geometry"]["title_positions_by_layout"] = title_positions
     for layout_name, positions in title_positions.items():
         if len(positions) > 1:
@@ -918,7 +1278,7 @@ def command_audit(args: argparse.Namespace) -> int:
                 prefix = render_dir / "slide"
                 remaining = max(1, min(args.render_timeout, int(render_deadline - time.monotonic())))
                 png_run = run_command([renderer_png, "-png", "-r", str(args.preview_dpi), str(pdf), str(prefix)], timeout=remaining)
-                pngs = sorted(render_dir.glob("slide-*.png"))
+                pngs = sorted(render_dir.glob("slide-*.png"), key=lambda path: int(re.fullmatch(r"slide-(\d+)\.png", path.name).group(1)))
                 report["render"]["png_command"] = png_run
                 report["render"]["png_pages"] = [str(path) for path in pngs]
                 report["render"]["png_sha256"] = {path.name: sha256_file(path) for path in pngs}
@@ -956,15 +1316,27 @@ def command_audit(args: argparse.Namespace) -> int:
                             report["render"]["contact_sheet"] = str(contact)
                             report["render"]["contact_sheet_sha256"] = sha256_file(contact)
                     except ImportError:
-                        report["warnings"].append("Pillow unavailable; blank-page and contact-sheet checks skipped")
+                        try:
+                            contact = render_dir / "contact-sheet.png"
+                            fallback_contact = stdlib_contact_sheet(pdf, renderer_png, contact)
+                            report["render"].update(fallback_contact)
+                            report["render"]["contact_sheet"] = str(contact)
+                            report["render"]["contact_sheet_sha256"] = sha256_file(contact)
+                            blank_pages = fallback_contact["blank_page_candidates"]
+                            if blank_pages:
+                                report["warnings"].append("Blank/near-blank render candidates: " + ", ".join(map(str, blank_pages)))
+                        except (OSError, ValueError, RuntimeError) as exc:
+                            report["render"]["contact_sheet_status"] = "unavailable"
+                            report["render"]["contact_sheet_error"] = str(exc)
+                            report["warnings"].append("Pillow unavailable and the real-PDF stdlib contact-sheet path did not complete; inspect every real per-page PNG")
             else:
                 report["render"]["status"] = "partial" if not renderer_png else "failed"
                 message = "pdftoppm unavailable; PDF exists but no real PNG previews" if not renderer_png else "Render time budget exhausted before PNG generation"
                 report["render"]["error"] = message
                 report["warnings"].append(message)
-            if pdf_pages is not None and pdf_pages != len(presentation.slides):
+            if pdf_pages is not None and pdf_pages != saved_slide_count:
                 report["render"]["status"] = "failed"
-                report["render"]["error"] = f"PDF pages {pdf_pages} != PPTX slides {len(presentation.slides)}"
+                report["render"]["error"] = f"PDF pages {pdf_pages} != PPTX slides {saved_slide_count}"
             fonts_command = shutil.which("pdffonts")
             if fonts_command:
                 font_result = run_command([fonts_command, str(pdf)])
@@ -1481,6 +1853,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--deck", required=True)
     audit.add_argument("--plan")
     audit.add_argument("--template")
+    audit.add_argument("--build-report", help="Hash-bound compiler build report; required for native source-deck migration review")
     audit.add_argument("--review-record", help="Agent-authored source/visual review bound to deck_sha256; unresolved findings stay visible")
     audit.add_argument("--render-dir", required=True)
     audit.add_argument("--out", required=True)

@@ -29,12 +29,14 @@ python3 "$SKILL/scripts/deck_compiler.py" \
   --report /app/work/build.json
 python3 "$SKILL/scripts/slideflow.py" audit \
   --deck /app/output/presentation.pptx --plan /app/work/plan.json \
-  --template /input/template.pptx --render-dir /app/output/preview \
+  --template /input/template.pptx --build-report /app/work/build.json \
+  --render-dir /app/output/preview \
   --out /app/output/qa_report.json
 # Agent 核对源页、QA、contact sheet 和异常页大图后，按 SKILL.md 格式写真实逐页 review-record。
 python3 "$SKILL/scripts/slideflow.py" audit \
   --deck /app/output/presentation.pptx --plan /app/work/plan.json \
-  --template /input/template.pptx --render-dir /app/output/preview \
+  --template /input/template.pptx --build-report /app/work/build.json \
+  --render-dir /app/output/preview \
   --out /app/output/qa_report.json --review-record /app/work/review-record.json
 python3 "$SKILL/scripts/slideflow.py" finalize \
   --case /input/case.json --output-dir /app/output \
@@ -56,3 +58,21 @@ python3 "$SKILL/scripts/deck_compiler.py" \
 ```
 
 示意输出见 `minimal-result.example.json`；正式运行的 `result.json` 由实际 `output_contract` 决定，不能照抄示意字段值。
+
+## 后端与隔离回归（仅合成夹具）
+
+`deck_compiler.py` 的默认 `--backend auto` 优先使用 `python-pptx`；缺少时使用 `scripts/oxml_deck.py`。`--backend python-pptx` 或 `--backend stdlib` 用于明确要求一个后端；如果所选后端不可用或不支持必要对象，不谎报完成。完整调用仍使用上述 CLI，运行报告写明实际后端。
+
+标准库后端遵守真实模板/版式继承、原生表格、PNG/JPEG 图片、可见图注、讲稿备注、现有源图表/图片/工作簿迁移；不创建新的原生 chart，不支持有裁切的 `fit=fill`。审计同样无需 `python-pptx`。联系表从实际 PDF 再栅格化而来，Pillow 缺失不妨碍独立查看每页真实 PNG。
+
+依赖完整的开发环境可用下列命令准备并保留合成夹具；请把目录改成尚不存在的新目录。夹具不会进入 `/input` 或 Skill，也不读取组织方固定案例。
+
+```bash
+SKILL=/skills/weekly-skill
+python3 "$SKILL/scripts/selftest.py" --prepare-fixtures --fixtures-dir PREPARED
+python3 -S -I "$SKILL/scripts/stdlib_selftest.py" \
+  --input-dir PREPARED/input --work-dir PREPARED/work \
+  --output-dir PREPARED/stdlib-output --report PREPARED/stdlib-report.json
+```
+
+未提供 `--review-record` 时最终状态应为 partial。只有实际查看四页源文、最终 PDF/PNG 和用户自己写的审核记录后，才附加 `--review-record PREPARED/review.json` 请求 complete；脚本不会把未观察的科学或视觉结果自行标记 reviewed。开发自测可用 `--artifacts` 把该次真实合成产物保存在 Skill 之外；禁止将这些合成产物或测试报告作为正式案例输出。
